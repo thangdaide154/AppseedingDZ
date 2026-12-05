@@ -282,6 +282,13 @@ async function main() {
   await page.click('button[role="checkbox"]:has-text("Tán ngẫu lại shop")');
 
   await page.selectOption("#customer-gender-select", "chi");
+  // Typing '1' then '5' must not snap '1' to '2' while editing
+  await page.click("#message-count-input");
+  await page.keyboard.press("Control+A");
+  await page.keyboard.type("1");
+  assert.equal(await page.inputValue("#message-count-input"), "1");
+  await page.keyboard.type("5");
+  assert.equal(await page.inputValue("#message-count-input"), "15");
   await page.fill("#message-count-input", "6");
   await page.click('button:has-text("AI LÀM NỐT")');
 

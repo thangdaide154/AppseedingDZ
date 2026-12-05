@@ -60,6 +60,17 @@ export function ProductAndIdeasPanel({
   const canGenerateDialogue =
     hasProductRequirements(product) && draft.seedingType.trim().length > 0;
 
+  const [messageCountInput, setMessageCountInput] = React.useState(
+    String(draft.messageCount)
+  );
+  const isMessageCountFocusedRef = React.useRef(false);
+
+  React.useEffect(() => {
+    if (!isMessageCountFocusedRef.current) {
+      setMessageCountInput(String(draft.messageCount));
+    }
+  }, [draft.id, draft.messageCount]);
+
   const customerAvatar = conversation.customerAvatarId
     ? assetsMap.get(conversation.customerAvatarId)
     : undefined;
@@ -368,14 +379,34 @@ export function ProductAndIdeasPanel({
             <input
               id="message-count-input"
               type="number"
+              inputMode="numeric"
               min={2}
               max={30}
-              value={draft.messageCount}
-              onChange={(e) =>
-                onUpdateMessageCount(
-                  Math.min(30, Math.max(2, Number(e.target.value) || 8))
-                )
-              }
+              value={messageCountInput}
+              onFocus={() => {
+                isMessageCountFocusedRef.current = true;
+              }}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setMessageCountInput(raw);
+                if (raw.trim() === "") return;
+                const parsed = Number(raw);
+                if (Number.isFinite(parsed)) {
+                  onUpdateMessageCount(
+                    Math.min(30, Math.max(2, Math.round(parsed)))
+                  );
+                }
+              }}
+              onBlur={() => {
+                isMessageCountFocusedRef.current = false;
+                const parsed = Number(messageCountInput);
+                const clamped =
+                  messageCountInput.trim() === "" || !Number.isFinite(parsed)
+                    ? Math.min(30, Math.max(2, draft.messageCount || 8))
+                    : Math.min(30, Math.max(2, Math.round(parsed)));
+                setMessageCountInput(String(clamped));
+                onUpdateMessageCount(clamped);
+              }}
               className="w-20 rounded-xl border border-slate-300 px-2.5 py-1.5 text-sm font-semibold text-slate-900 outline-none focus:border-sky-500"
             />
           </div>
