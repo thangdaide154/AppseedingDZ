@@ -2,6 +2,9 @@
   "name": "appseeding-dz",
   "version": "1.0.0",
   "private": true,
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "dev": "node scripts/next-cli.mjs dev --turbopack",
     "build": "node scripts/next-cli.mjs build",

@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: appseeding-dz
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install --include=dev && NODE_OPTIONS="--max-old-space-size=420" npm run build
+    startCommand: NODE_OPTIONS="--max-old-space-size=420" npm run start
+    healthCheckPath: /api/ai/status
+    envVars:
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-4o-mini
