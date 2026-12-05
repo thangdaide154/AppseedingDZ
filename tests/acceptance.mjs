@@ -529,7 +529,9 @@ async function main() {
   await page
     .locator('[data-testid="message-row-1"] button:has-text("Viết lại tin này")')
     .click();
-  await page.waitForSelector('[data-testid="rewrite-modal"]');
+  await page.waitForSelector(
+    '[data-testid="rewrite-modal"]:has-text("Giả lập lỗi mạng OpenAI")'
+  );
   const errText = await page.locator('[data-testid="rewrite-modal"]').innerText();
   assert.ok(errText.includes("Giả lập lỗi mạng OpenAI"));
 
