@@ -394,6 +394,8 @@ const REALISM_INSTRUCTION_MAP: Record<string, string> = {
     "Gắn thêm thả cảm xúc (reactions như ❤️ hoặc 👍 với count: 1) vào 1-2 tin nhắn phù hợp.",
   "Tán ngẫu lại shop":
     "Cho Khách trò chuyện, tán gẫu thêm đôi câu đời thường thân thiện với shop (bắt chuyện nhẹ, hỏi thăm hoặc chia sẻ vui ngắn gọn) để mạch chat tự nhiên như người thật.",
+  "Sử dụng 1 số từ teencode":
+    "Xen kẽ tự nhiên một số từ teencode / cách nhắn trẻ trung phổ biến trên mạng Việt Nam (ví dụ: 'hông', 'zậy', 'okila', 'xịn xò', 'j v', 'ukm', 'hem', 'iu') chủ yếu ở phía Khách với mức vừa phải, dễ hiểu.",
 };
 
 const RawDialogueItemSchema = z.object({

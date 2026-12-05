@@ -34,6 +34,7 @@ export const REALISM_OPTIONS = [
   "Thêm emoji",
   "Thả cảm xúc",
   "Tán ngẫu lại shop",
+  "Sử dụng 1 số từ teencode",
 ] as const;
 
 export const CUSTOMER_GENDER_OPTIONS = [

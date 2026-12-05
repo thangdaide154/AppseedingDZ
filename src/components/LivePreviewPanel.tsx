@@ -29,7 +29,11 @@ export function LivePreviewPanel({
     const el = previewWrapperRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const updateWidth = () => {
-      const w = el.clientWidth;
+      const style = window.getComputedStyle(el);
+      const padX =
+        (parseFloat(style.paddingLeft) || 0) +
+        (parseFloat(style.paddingRight) || 0);
+      const w = Math.floor(el.clientWidth - padX);
       if (w > 0) setContainerWidth(w);
     };
     updateWidth();
@@ -53,7 +57,8 @@ export function LivePreviewPanel({
     draft.presentation.fontSize
   );
   const scale = Math.min(1, Math.max(0.15, containerWidth / metrics.pageWidth));
-  const scaledHeight = Math.round(metrics.pageHeight * scale);
+  const scaledWidth = Math.floor(metrics.pageWidth * scale);
+  const scaledHeight = Math.floor(metrics.pageHeight * scale);
   const currentPage = pages[activePageIndex] ?? pages[0];
 
   return (
@@ -122,7 +127,7 @@ export function LivePreviewPanel({
         <div
           className="mx-auto overflow-hidden rounded-xl shadow-md"
           style={{
-            width: `${Math.round(metrics.pageWidth * scale)}px`,
+            width: `${scaledWidth}px`,
             height: `${scaledHeight}px`,
           }}
         >

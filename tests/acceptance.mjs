@@ -262,7 +262,7 @@ async function main() {
   const realismCount = await page
     .locator('[data-testid="realism-options-grid"] button[role="checkbox"]')
     .count();
-  assert.equal(realismCount, 13, "Must provide 13 realism options");
+  assert.equal(realismCount, 14, "Must provide 14 realism options");
 
   await page.selectOption(
     "#seeding-type-select",
@@ -280,6 +280,7 @@ async function main() {
   await page.click('button[role="checkbox"]:has-text("Viết tắt trong câu 15% chữ")');
   await page.click('button[role="checkbox"]:has-text("Thêm emoji")');
   await page.click('button[role="checkbox"]:has-text("Tán ngẫu lại shop")');
+  await page.click('button[role="checkbox"]:has-text("Sử dụng 1 số từ teencode")');
 
   await page.selectOption("#customer-gender-select", "chi");
   // Typing '1' then '5' must not snap '1' to '2' while editing
@@ -306,6 +307,7 @@ async function main() {
     "Viết tắt trong câu 15% chữ",
     "Thêm emoji",
     "Tán ngẫu lại shop",
+    "Sử dụng 1 số từ teencode",
   ]);
   assert.equal(capturedDialoguePayload?.messageCount, 6);
   const rowCountCa1 = await page.locator('[data-testid^="message-row-"]').count();
@@ -617,6 +619,23 @@ async function main() {
     assert.equal(aDims.width, 2160);
     assert.equal(aDims.height, 1920);
   }
+
+  // Verify live preview fits cleanly inside wrapper without right-edge clipping
+  const previewBounds = await page.locator('[data-testid="live-preview-wrapper"]').evaluate((el) => {
+    const wrapperRect = el.getBoundingClientRect();
+    const inner = el.firstElementChild?.getBoundingClientRect();
+    return {
+      wrapperLeft: wrapperRect.left,
+      wrapperRight: wrapperRect.right,
+      innerLeft: inner?.left ?? 0,
+      innerRight: inner?.right ?? 0,
+    };
+  });
+  assert.ok(
+    previewBounds.innerLeft >= previewBounds.wrapperLeft + 10 &&
+      previewBounds.innerRight <= previewBounds.wrapperRight - 10,
+    `Preview clipped horizontally: ${JSON.stringify(previewBounds)}`
+  );
 
   // Switch to Single vertical mode (1080 x 1920)
   await page.click('button:has-text("Một khung dọc")');
