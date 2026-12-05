@@ -1,0 +1,723 @@
+import OpenAI from "openai";
+import { z } from "zod";
+import type {
+  AvailableImageSummary,
+  ChatMessage,
+  ConversationSettings,
+  ProductInfo,
+  SeedingIdea,
+} from "@/types/seeding";
+import { createId } from "@/lib/defaults";
+
+export class AiServiceError extends Error {
+  code: string;
+  status: number;
+
+  constructor(message: string, code = "AI_ERROR", status = 500) {
+    super(message);
+    this.name = "AiServiceError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+export function getOpenAiConfig(): { configured: boolean; model: string } {
+  const apiKey = process.env.OPENAI_API_KEY?.trim() ?? "";
+  const model = process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
+  return {
+    configured: apiKey.length > 0,
+    model,
+  };
+}
+
+function getOpenAiClient(): { client: OpenAI; model: string } {
+  const apiKey = process.env.OPENAI_API_KEY?.trim();
+  const model = process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
+
+  if (!apiKey) {
+    throw new AiServiceError(
+      "Chưa cấu hình OPENAI_API_KEY trên máy chủ. Hãy thêm OPENAI_API_KEY vào tệp .env.local rồi khởi động lại máy chủ để dùng tính năng AI (bạn vẫn có thể nhập tay, chỉnh sửa và xuất PNG bình thường).",
+      "MISSING_OPENAI_KEY",
+      400
+    );
+  }
+
+  return {
+    client: new OpenAI({ apiKey }),
+    model,
+  };
+}
+
+export const ProductInfoSchema = z.object({
+  productName: z.string().trim().default(""),
+  facts: z.array(z.string()).default([]),
+  freeformDescription: z.string().default(""),
+  brandOrShop: z.string().default(""),
+  features: z.string().default(""),
+  priceAndPromo: z.string().default(""),
+  warrantyAndShipping: z.string().default(""),
+  targetAudience: z.string().default(""),
+  addressingStyle: z.string().default("Shop em - Anh/Chị"),
+  contentGoal: z.string().default("Tư vấn chốt đơn tự nhiên"),
+  avoidances: z.string().default(""),
+});
+
+export function buildProductContextText(product: ProductInfo): string {
+  const lines: string[] = [];
+  if (product.productName.trim()) {
+    lines.push(`Tên sản phẩm: ${product.productName.trim()}`);
+  }
+  const cleanFacts = product.facts.map((f) => f.trim()).filter(Boolean);
+  if (cleanFacts.length > 0) {
+    lines.push(`Dữ kiện sản phẩm:\n- ${cleanFacts.join("\n- ")}`);
+  }
+  if (product.freeformDescription.trim()) {
+    lines.push(`Thông tin sản phẩm:\n${product.freeformDescription.trim()}`);
+  }
+  if (product.brandOrShop.trim()) {
+    lines.push(`Thương hiệu / Shop: ${product.brandOrShop.trim()}`);
+  }
+  if (product.features.trim()) {
+    lines.push(`Tính năng: ${product.features.trim()}`);
+  }
+  if (product.priceAndPromo.trim()) {
+    lines.push(`Giá và ưu đãi: ${product.priceAndPromo.trim()}`);
+  } else {
+    lines.push(`Giá và ưu đãi: (Chưa cung cấp — không được tự bịa giá)`);
+  }
+  if (product.warrantyAndShipping.trim()) {
+    lines.push(`Bảo hành / Giao hàng: ${product.warrantyAndShipping.trim()}`);
+  } else {
+    lines.push(`Bảo hành / Giao hàng: (Chưa cung cấp — không được tự bịa thời hạn/chính sách)`);
+  }
+  if (product.targetAudience.trim()) {
+    lines.push(`Nhóm khách hàng: ${product.targetAudience.trim()}`);
+  }
+  if (product.addressingStyle.trim()) {
+    lines.push(`Cách xưng hô: ${product.addressingStyle.trim()}`);
+  }
+  if (product.contentGoal.trim()) {
+    lines.push(`Mục tiêu nội dung: ${product.contentGoal.trim()}`);
+  }
+  if (product.avoidances.trim()) {
+    lines.push(`Điều cần tránh: ${product.avoidances.trim()}`);
+  }
+  return lines.join("\n");
+}
+
+function isPublicHttpUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+    const host = u.hostname.toLowerCase();
+    if (
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host === "::1" ||
+      host.endsWith(".local") ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function extractMetaTag(html: string, attrName: string, attrValue: string): string {
+  const re = new RegExp(
+    `<meta[^>]*${attrName}=["']${attrValue}["'][^>]*content=["']([^"']+)["'][^>]*>|<meta[^>]*content=["']([^"']+)["'][^>]*${attrName}=["']${attrValue}["'][^>]*>`,
+    "i"
+  );
+  const match = re.exec(html);
+  return (match?.[1] || match?.[2] || "").replace(/\s+/g, " ").trim();
+}
+
+async function enrichProductContextWithPublicLinks(
+  product: ProductInfo
+): Promise<string> {
+  const baseText = buildProductContextText(product);
+  const urls = Array.from(
+    new Set(
+      (product.freeformDescription.match(/https?:\/\/[^\s"'<>]+/gi) ?? []).slice(
+        0,
+        2
+      )
+    )
+  ).filter(isPublicHttpUrl);
+
+  if (urls.length === 0) return baseText;
+
+  const extracted: string[] = [];
+  await Promise.all(
+    urls.map(async (url) => {
+      try {
+        const res = await fetch(url, {
+          signal: AbortSignal.timeout(3500),
+          headers: { "User-Agent": "SeedingChatStudio/1.0" },
+        });
+        if (!res.ok) return;
+        const ctype = res.headers.get("content-type") || "";
+        if (!ctype.includes("text/html") && !ctype.includes("text/plain")) return;
+        const html = (await res.text()).slice(0, 120000);
+        const titleMatch = /<title[^>]*>([^<]+)<\/title>/i.exec(html);
+        const title =
+          extractMetaTag(html, "property", "og:title") ||
+          titleMatch?.[1]?.replace(/\s+/g, " ").trim() ||
+          "";
+        const desc =
+          extractMetaTag(html, "property", "og:description") ||
+          extractMetaTag(html, "name", "description") ||
+          "";
+        if (title || desc) {
+          extracted.push(
+            `Thông tin đọc được từ link (${url}):${title ? `\n- Tiêu đề: ${title}` : ""}${desc ? `\n- Mô tả: ${desc}` : ""}`
+          );
+        }
+      } catch {
+        // Bỏ qua nếu trang chặn bot hoặc quá thời gian chờ
+      }
+    })
+  );
+
+  if (extracted.length === 0) {
+    return `${baseText}\nLưu ý: Nếu chỉ có đường link sản phẩm mà không đọc được chi tiết bên trong, không được tự bịa thông số hay giá bán; hãy cho Shop hỏi lại hoặc xác nhận thêm với khách.`;
+  }
+  return `${baseText}\n\n${extracted.join("\n\n")}`;
+}
+
+const IdeasResponseSchema = z.object({
+  ideas: z
+    .array(
+      z.object({
+        title: z.string().trim().min(1),
+        context: z.string().trim().min(1),
+        customerNeed: z.string().trim().min(1),
+        sampleOpening: z.string().trim().min(1),
+      })
+    )
+    .length(3),
+});
+
+export async function generateIdeasFromOpenAI(
+  product: ProductInfo
+): Promise<SeedingIdea[]> {
+  const { client, model } = getOpenAiClient();
+  const productText = buildProductContextText(product);
+
+  const completion = await client.chat.completions.create({
+    model,
+    temperature: 0.7,
+    messages: [
+      {
+        role: "system",
+        content: [
+          "Bạn là chuyên gia chiến lược nội dung seeding thương mại điện tử tại Việt Nam.",
+          "Nhiệm vụ: Đề xuất đúng 3 hướng nội dung hội thoại khách hàng - shop KHÁC NHAU rõ rệt dựa trên dữ kiện sản phẩm được cung cấp.",
+          "Quy tắc bắt buộc:",
+          "1. Viết tiếng Việt tự nhiên, đời thường, sát nhu cầu mua sắm thật.",
+          "2. 3 ý tưởng phải đại diện 3 góc tiếp cận khác nhau (ví dụ: Tư vấn trước mua, Giải đáp băn khoăn/so sánh chế độ, Hướng dẫn sử dụng/chăm sóc sau mua).",
+          "3. Chỉ bám đúng tên sản phẩm, tính năng và dữ kiện đã nhập; tuyệt đối không tự bịa giá bán, thời hạn bảo hành, số liệu chưa có hay lời hứa chữa bệnh.",
+          "4. Trả về đúng cấu trúc JSON theo schema.",
+        ].join("\n"),
+      },
+      {
+        role: "user",
+        content: `Thông tin sản phẩm:\n${productText}\n\nHãy đề xuất 3 ý tưởng seeding khác nhau.`,
+      },
+    ],
+    response_format: {
+      type: "json_schema",
+      json_schema: {
+        name: "seeding_ideas_response",
+        strict: true,
+        schema: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ideas"],
+          properties: {
+            ideas: {
+              type: "array",
+              minItems: 3,
+              maxItems: 3,
+              items: {
+                type: "object",
+                additionalProperties: false,
+                required: ["title", "context", "customerNeed", "sampleOpening"],
+                properties: {
+                  title: { type: "string" },
+                  context: { type: "string" },
+                  customerNeed: { type: "string" },
+                  sampleOpening: { type: "string" },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  const raw = completion.choices[0]?.message?.content;
+  if (!raw) {
+    throw new AiServiceError("OpenAI không trả về dữ liệu ý tưởng.", "EMPTY_AI_RESPONSE", 502);
+  }
+
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(raw);
+  } catch {
+    throw new AiServiceError("Dữ liệu ý tưởng từ AI không đúng định dạng JSON.", "INVALID_JSON", 502);
+  }
+
+  const validated = IdeasResponseSchema.safeParse(parsedJson);
+  if (!validated.success) {
+    throw new AiServiceError(
+      "Kết quả ý tưởng từ AI thiếu trường bắt buộc hoặc không đủ 3 ý tưởng.",
+      "INVALID_SCHEMA",
+      502
+    );
+  }
+
+  return validated.data.ideas.map((idea) => ({
+    id: createId("idea"),
+    title: idea.title,
+    context: idea.context,
+    customerNeed: idea.customerNeed,
+    sampleOpening: idea.sampleOpening,
+  }));
+}
+
+export const SeedingIdeaInputSchema = z.object({
+  id: z.string().default("idea"),
+  title: z.string().trim().default("Ý tưởng seeding"),
+  context: z.string().trim().min(1, "Vui lòng nhập ý tưởng seeding."),
+  customerNeed: z.string().trim().default(""),
+  sampleOpening: z.string().default(""),
+});
+
+export const AvailableImageSummarySchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  label: z.string(),
+});
+
+const REALISM_INSTRUCTION_MAP: Record<string, string> = {
+  "Viết tắt trong câu 5% chữ":
+    "Dùng viết tắt kiểu chat tiếng Việt tự nhiên ở khoảng 5% số chữ trong câu (ví dụ: ko, dc, đc, ntn, sp, ib, a/c, mn), giữ câu rõ nghĩa.",
+  "Viết tắt trong câu 10% chữ":
+    "Dùng viết tắt kiểu chat tiếng Việt tự nhiên ở khoảng 10% số chữ trong câu (ví dụ: ko, dc, đc, ntn, sp, ib, a/c, mn), giữ câu rõ nghĩa.",
+  "Viết tắt trong câu 15% chữ":
+    "Dùng viết tắt kiểu chat tiếng Việt tự nhiên ở khoảng 15% số chữ trong câu (ví dụ: ko, dc, đc, ntn, sz, sp, ib, a/c, mn, shop->s), vẫn dễ đọc.",
+  "Viết tắt trong câu 20% chữ":
+    "Dùng viết tắt kiểu chat tiếng Việt tự nhiên ở khoảng 20% số chữ trong câu (ví dụ: ko, k, dc, đc, ntn, sz, sp, ib, a/c, mn, r, b), vẫn đọc hiểu rõ ràng.",
+  "Viết sai chính tả trong câu 5% chữ":
+    "Khoảng 5% chữ (chủ yếu phía Khách) có lỗi gõ phím nhẹ kiểu nhắn điện thoại (ví dụ: nhầm i/y, s/x nhẹ hoặc gõ thiếu 1 ký tự nhỏ), tuyệt đối không làm sai tên sản phẩm hay số liệu.",
+  "Viết sai chính tả trong câu 10% chữ":
+    "Khoảng 10% chữ (chủ yếu phía Khách) có lỗi gõ phím nhẹ tự nhiên trên điện thoại (lệch 1 ký tự nhỏ như 'zậy', 'tư vân', 'đc hong'), vẫn dễ hiểu và không sai tên sản phẩm.",
+  "Viết sai chính tả trong câu 15% chữ":
+    "Khoảng 15% chữ (chủ yếu phía Khách) mang nét gõ vội trên điện thoại (lỗi gõ phím nhẹ nhưng vẫn đọc hiểu ngay, không làm sai tên sản phẩm hay chính sách).",
+  "Viết sai chính tả trong câu 20% chữ":
+    "Khoảng 20% chữ (chủ yếu phía Khách) mang nét gõ nhanh tự nhiên như người dùng thật (sai chính tả nhẹ kiểu chat tay), vẫn hiểu trọn ý, không làm sai tên sản phẩm.",
+  "Viết sai dấu":
+    "Thỉnh thoảng (nhất là phía Khách) gõ nhầm hoặc thiếu nhẹ dấu thanh tiếng Việt ở vài từ (ví dụ hỏi/ngã hoặc quên dấu ở 1-2 chữ), vẫn đọc hiểu tự nhiên.",
+  "Viết sai khoảng cách các chữ":
+    "Thỉnh thoảng gõ dính 2 chữ liền nhau hoặc dư khoảng trắng nhẹ giữa từ/dấu câu kiểu bấm nhanh trên điện thoại.",
+  "Thêm emoji":
+    "Chèn thêm các emoji phù hợp, tự nhiên vào một số tin nhắn của Khách và Shop.",
+  "Thả cảm xúc":
+    "Gắn thêm thả cảm xúc (reactions như ❤️ hoặc 👍 với count: 1) vào 1-2 tin nhắn phù hợp.",
+  "Tán ngẫu lại shop":
+    "Cho Khách trò chuyện, tán gẫu thêm đôi câu đời thường thân thiện với shop (bắt chuyện nhẹ, hỏi thăm hoặc chia sẻ vui ngắn gọn) để mạch chat tự nhiên như người thật.",
+};
+
+const RawDialogueItemSchema = z.object({
+  sender: z.enum(["customer", "shop"]),
+  kind: z.enum(["text", "image", "album"]),
+  text: z.string(),
+  timestampText: z.string(),
+  imageSlots: z.array(
+    z.object({
+      assetId: z.string().nullable(),
+      placeholderText: z.string(),
+      caption: z.string(),
+    })
+  ),
+  reactions: z
+    .array(
+      z.object({
+        emoji: z.string(),
+        count: z.number().int().min(1),
+      })
+    )
+    .default([]),
+});
+
+const DialogueResponseSchema = z.object({
+  suggestedCustomerName: z.string().trim().min(1),
+  suggestedShopName: z.string().trim().min(1),
+  suggestedChatTitle: z.string().trim().min(1),
+  startTime: z.string().trim().min(1),
+  messages: z.array(RawDialogueItemSchema).min(1),
+});
+
+const GENDER_ADDRESSING_MAP: Record<string, string> = {
+  auto: "Tự suy luận cách xưng hô phù hợp (Anh/Chị/Bạn) dựa theo tên khách hàng và ngữ cảnh; tránh gọi chung chung 'anh/chị' kiểu máy móc.",
+  anh: "Khách là Nam — Shop BẮT BUỘC gọi khách là 'anh' (hoặc 'anh + tên'), khách tự xưng 'anh' hoặc 'mình'. Tuyệt đối không gọi 'chị' hay 'anh/chị'.",
+  chi: "Khách là Nữ — Shop BẮT BUỘC gọi khách là 'chị' (hoặc 'chị + tên'), khách tự xưng 'chị' hoặc 'mình'. Tuyệt đối không gọi 'anh' hay 'anh/chị'.",
+  ban: "Shop gọi khách là 'bạn' (hoặc 'bạn + tên'), khách tự xưng 'mình'. Tuyệt đối không gọi 'anh/chị'.",
+  co: "Khách là Cô lớn tuổi — Shop gọi khách là 'cô' (hoặc 'cô + tên') lễ phép, khách tự xưng 'cô'.",
+  chu: "Khách là Chú lớn tuổi — Shop gọi khách là 'chú' (hoặc 'chú + tên') lễ phép, khách tự xưng 'chú'.",
+};
+
+export async function generateDialogueFromOpenAI(params: {
+  product: ProductInfo;
+  seedingType: string;
+  realismOptions: string[];
+  customerName?: string;
+  customerGender?: string;
+  startTime?: string;
+  idea?: SeedingIdea;
+  messageCount: number;
+  availableImages: AvailableImageSummary[];
+}): Promise<{
+  conversationPatch: Partial<ConversationSettings>;
+  messages: ChatMessage[];
+}> {
+  const { client, model } = getOpenAiClient();
+  const productText = await enrichProductContextWithPublicLinks(params.product);
+  const availableIdSet = new Set(params.availableImages.map((img) => img.id));
+
+  const imagesSection =
+    params.availableImages.length > 0
+      ? params.availableImages
+          .map(
+            (img) =>
+              `- ID: "${img.id}" | Tên tệp: "${img.name}" | Mô tả: "${img.label || img.name}"`
+          )
+          .join("\n")
+      : "(Chưa có ảnh nào được tải lên. Nếu gợi ý chèn ảnh/album, bắt buộc đặt assetId = null và ghi rõ mô tả vào placeholderText như 'Chọn ảnh bảng điều khiển'.)";
+
+  const realismGuidelines = params.realismOptions
+    .map((opt) => `- ${opt}: ${REALISM_INSTRUCTION_MAP[opt] ?? opt}`)
+    .join("\n");
+
+  const hasEmojiReactionOption = params.realismOptions.includes("Thả cảm xúc");
+
+  const systemPrompt = [
+    "Bạn là người viết kịch bản hội thoại chat bán hàng tiếng Việt tự nhiên (phong cách tin nhắn Zalo giữa Khách và Shop).",
+    "QUY TẮC BẮT BUỘC:",
+    `1. Trả về ĐÚNG ${params.messageCount} tin nhắn trong mảng messages (không nhiều hơn, không ít hơn).`,
+    "2. Viết tiếng Việt tự nhiên theo vai (Khách / Shop) và đúng cách xưng hô được cung cấp. Mỗi tin tập trung vào một ý ngắn gọn, cho phép một người gửi vài tin liên tiếp. Khách có thể hỏi thêm hoặc còn phân vân. Kết thúc phù hợp với dạng seeding đã chọn.",
+    "3. TRUNG THỰC DỮ KIỆN: Dùng đúng tên mẫu mã, số liệu và chính sách có trong thông tin sản phẩm. Nếu thiếu giá, thời hạn bảo hành hoặc thông số chi tiết, cho Shop hỏi lại hoặc hẹn kiểm tra/báo lại — TUYỆT ĐỐI KHÔNG tự đặt con số, không bịa trải nghiệm đã mua hay lời chứng thực giả.",
+    "4. Với sản phẩm sức khỏe, chỉ bám vào tính năng đã nhập, tuyệt đối không hứa hẹn chữa khỏi hoặc dựng kết quả điều trị.",
+    "5. CHÈN ẢNH: Khi phù hợp ngữ cảnh (hoặc khi dạng seeding yêu cầu cho xem ảnh/video thật), có thể dùng kind='image' (1 slot) hoặc kind='album' (2-3 slots). CHỈ được dùng assetId nằm trong danh sách ảnh khả dụng; nếu không có ảnh phù hợp, đặt assetId=null và ghi gợi ý cụ thể vào placeholderText (ví dụ: 'Chọn ảnh bảng điều khiển'). Nếu kind='text', để imageSlots là mảng rỗng [].",
+    "6. Thời gian timestampText định dạng HH:MM (ví dụ '16:10', '16:12') tăng hợp lý theo thứ tự hội thoại.",
+    hasEmojiReactionOption
+      ? "7. Vì người dùng chọn 'Thả cảm xúc', hãy thêm reactions (ví dụ [{emoji: '❤️', count: 1}]) cho 1-2 tin phù hợp; các tin khác để reactions: []."
+      : "7. Để reactions là mảng rỗng [] trừ khi cần thiết.",
+  ].join("\n");
+
+  const userPrompt = [
+    "=== THÔNG TIN SẢN PHẨM ===",
+    productText,
+    "",
+    "=== DẠNG SEEDING MONG MUỐN ===",
+    params.seedingType,
+    params.idea?.context?.trim()
+      ? `Ghi chú bổ sung: ${params.idea.context.trim()}`
+      : "",
+    "",
+    realismGuidelines
+      ? `=== TÙY CHỌN TĂNG SỰ CHÂN THẬT (ÁP DỤNG NGHIÊM TÚC) ===\n${realismGuidelines}`
+      : "",
+    params.customerName && params.customerName !== "Khách hàng"
+      ? `Tên khách hàng cần xưng hô trong hội thoại: ${params.customerName}`
+      : "",
+    params.customerGender
+      ? `Giới tính / cách gọi khách hàng: ${GENDER_ADDRESSING_MAP[params.customerGender] ?? GENDER_ADDRESSING_MAP.auto}`
+      : "",
+    params.startTime ? `Giờ bắt đầu hội thoại: ${params.startTime}` : "",
+    "",
+    `=== SỐ TIN NHẮN YÊU CẦU: ${params.messageCount} ===`,
+    "",
+    "=== DANH SÁCH ẢNH NGƯỜI DÙNG ĐÃ TẢI ===",
+    imagesSection,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const completion = await client.chat.completions.create({
+    model,
+    temperature: 0.75,
+    messages: [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userPrompt },
+    ],
+    response_format: {
+      type: "json_schema",
+      json_schema: {
+        name: "seeding_dialogue_response",
+        strict: true,
+        schema: {
+          type: "object",
+          additionalProperties: false,
+          required: [
+            "suggestedCustomerName",
+            "suggestedShopName",
+            "suggestedChatTitle",
+            "startTime",
+            "messages",
+          ],
+          properties: {
+            suggestedCustomerName: { type: "string" },
+            suggestedShopName: { type: "string" },
+            suggestedChatTitle: { type: "string" },
+            startTime: { type: "string" },
+            messages: {
+              type: "array",
+              items: {
+                type: "object",
+                additionalProperties: false,
+                required: [
+                  "sender",
+                  "kind",
+                  "text",
+                  "timestampText",
+                  "imageSlots",
+                  "reactions",
+                ],
+                properties: {
+                  sender: { type: "string", enum: ["customer", "shop"] },
+                  kind: { type: "string", enum: ["text", "image", "album"] },
+                  text: { type: "string" },
+                  timestampText: { type: "string" },
+                  imageSlots: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      additionalProperties: false,
+                      required: ["assetId", "placeholderText", "caption"],
+                      properties: {
+                        assetId: { type: ["string", "null"] },
+                        placeholderText: { type: "string" },
+                        caption: { type: "string" },
+                      },
+                    },
+                  },
+                  reactions: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      additionalProperties: false,
+                      required: ["emoji", "count"],
+                      properties: {
+                        emoji: { type: "string" },
+                        count: { type: "integer" },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  const raw = completion.choices[0]?.message?.content;
+  if (!raw) {
+    throw new AiServiceError("OpenAI không trả về dữ liệu hội thoại.", "EMPTY_AI_RESPONSE", 502);
+  }
+
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(raw);
+  } catch {
+    throw new AiServiceError("Dữ liệu hội thoại từ AI không đúng định dạng JSON.", "INVALID_JSON", 502);
+  }
+
+  const validated = DialogueResponseSchema.safeParse(parsedJson);
+  if (!validated.success) {
+    throw new AiServiceError(
+      "Dữ liệu hội thoại từ AI không hợp lệ hoặc thiếu trường bắt buộc.",
+      "INVALID_SCHEMA",
+      502
+    );
+  }
+
+  const data = validated.data;
+  if (data.messages.length !== params.messageCount) {
+    throw new AiServiceError(
+      `AI trả về ${data.messages.length} tin nhắn, không khớp số lượng ${params.messageCount} tin đã yêu cầu. Vui lòng bấm thử lại.`,
+      "MESSAGE_COUNT_MISMATCH",
+      502
+    );
+  }
+
+  const normalizedMessages: ChatMessage[] = data.messages.map((item) => {
+    const cleanSlots =
+      item.kind === "text"
+        ? []
+        : (item.imageSlots.length > 0
+            ? item.imageSlots
+            : [
+                {
+                  assetId: null,
+                  placeholderText: "Chọn ảnh minh họa sản phẩm",
+                  caption: "",
+                },
+              ]
+          ).map((slot) => {
+            const validAssetId =
+              slot.assetId && availableIdSet.has(slot.assetId)
+                ? slot.assetId
+                : undefined;
+            return {
+              id: createId("slot"),
+              assetId: validAssetId,
+              placeholderText:
+                slot.placeholderText.trim() || "Chọn ảnh minh họa",
+              caption: slot.caption.trim(),
+            };
+          });
+
+    return {
+      id: createId("msg"),
+      sender: item.sender,
+      kind: item.kind,
+      text: item.text.trim(),
+      images: cleanSlots,
+      timestampText: item.timestampText.trim() || data.startTime,
+      showTime: true,
+      reactions: (item.reactions ?? []).map((r) => ({
+        id: createId("react"),
+        emoji: r.emoji.trim() || "❤️",
+        count: Math.max(1, r.count),
+        visible: true,
+      })),
+      pageBreakAfter: false,
+    };
+  });
+
+  const suggestedCustomerName = data.suggestedCustomerName.trim() || "Khách hàng";
+  const suggestedChatTitle = data.suggestedChatTitle.trim() || suggestedCustomerName;
+
+  return {
+    conversationPatch: {
+      customerName: suggestedCustomerName,
+      shopName:
+        data.suggestedShopName.trim() ||
+        params.product.brandOrShop.trim() ||
+        "Shop",
+      chatTitle: suggestedChatTitle,
+      chatTitleOverridden: suggestedChatTitle !== suggestedCustomerName,
+      startTime: data.startTime.trim() || "16:10",
+    },
+    messages: normalizedMessages,
+  };
+}
+
+const RewriteResponseSchema = z.object({
+  text: z.string().trim().min(1),
+});
+
+export async function rewriteSingleMessageWithOpenAI(params: {
+  product: ProductInfo;
+  customerGender?: string;
+  messages: Array<{ id: string; sender: "customer" | "shop"; kind: string; text: string }>;
+  targetMessageId: string;
+  instruction?: string;
+}): Promise<string> {
+  const targetIndex = params.messages.findIndex((m) => m.id === params.targetMessageId);
+  if (targetIndex === -1) {
+    throw new AiServiceError("Không tìm thấy tin nhắn cần viết lại.", "NOT_FOUND", 404);
+  }
+
+  const target = params.messages[targetIndex];
+  const { client, model } = getOpenAiClient();
+  const productText = buildProductContextText(params.product);
+
+  const transcriptContext = params.messages
+    .map((m, idx) => {
+      const roleLabel = m.sender === "customer" ? "Khách" : "Shop";
+      const marker = idx === targetIndex ? ">>> [CẦN VIẾT LẠI] " : "";
+      return `${marker}#${idx + 1} (${roleLabel} - ${m.kind}): ${m.text || "[Tin ảnh]"}`;
+    })
+    .join("\n");
+
+  const completion = await client.chat.completions.create({
+    model,
+    temperature: 0.75,
+    messages: [
+      {
+        role: "system",
+        content: [
+          "Bạn đang chỉnh sửa DUY NHẤT một tin nhắn trong hội thoại seeding tiếng Việt.",
+          "Hãy viết một phương án thay thế tự nhiên, khớp mạch với các tin trước và sau, đúng vai người gửi, đúng cách xưng hô.",
+          "Tuyệt đối tuân thủ dữ kiện sản phẩm, không tự bịa giá, bảo hành hay thông số chưa được cung cấp.",
+          "Chỉ trả về nội dung câu thay thế cho đúng tin được đánh dấu.",
+        ].join("\n"),
+      },
+      {
+        role: "user",
+        content: [
+          "=== SẢN PHẨM ===",
+          productText,
+          "",
+          "=== MẠCH HỘI THOẠI ===",
+          transcriptContext,
+          "",
+          `Tin cần viết lại (#${targetIndex + 1}, vai: ${target.sender === "customer" ? "Khách" : "Shop"}): "${target.text}"`,
+          params.customerGender
+            ? `Giới tính / cách gọi khách: ${GENDER_ADDRESSING_MAP[params.customerGender] ?? GENDER_ADDRESSING_MAP.auto}`
+            : "",
+          params.instruction?.trim()
+            ? `Ghi chú chỉnh sửa thêm: ${params.instruction.trim()}`
+            : "",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      },
+    ],
+    response_format: {
+      type: "json_schema",
+      json_schema: {
+        name: "rewrite_message_response",
+        strict: true,
+        schema: {
+          type: "object",
+          additionalProperties: false,
+          required: ["text"],
+          properties: {
+            text: { type: "string" },
+          },
+        },
+      },
+    },
+  });
+
+  const raw = completion.choices[0]?.message?.content;
+  if (!raw) {
+    throw new AiServiceError("OpenAI không trả về câu viết lại.", "EMPTY_AI_RESPONSE", 502);
+  }
+
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(raw);
+  } catch {
+    throw new AiServiceError("Phản hồi viết lại không đúng định dạng JSON.", "INVALID_JSON", 502);
+  }
+
+  const validated = RewriteResponseSchema.safeParse(parsedJson);
+  if (!validated.success) {
+    throw new AiServiceError("Phản hồi viết lại từ AI không hợp lệ.", "INVALID_SCHEMA", 502);
+  }
+
+  return validated.data.text;
+}
