@@ -3,7 +3,7 @@ import { z } from "zod";
 
 export const maxDuration = 60;
 import {
-  AiServiceError,
+  formatAiRouteError,
   AvailableImageSummarySchema,
   generateDialogueFromOpenAI,
   ProductInfoSchema,
@@ -41,19 +41,7 @@ export async function POST(req: Request) {
     const result = await generateDialogueFromOpenAI(parsed.data);
     return NextResponse.json(result);
   } catch (err) {
-    if (err instanceof AiServiceError) {
-      return NextResponse.json(
-        { error: err.message, code: err.code },
-        { status: err.status }
-      );
-    }
-    const message =
-      err instanceof Error
-        ? err.message
-        : "Không thể tạo hội thoại từ OpenAI. Vui lòng thử lại.";
-    return NextResponse.json(
-      { error: `Lỗi tạo hội thoại: ${message}`, code: "AI_REQUEST_FAILED" },
-      { status: 500 }
-    );
+    const formatted = formatAiRouteError(err, "Lỗi tạo hội thoại");
+    return NextResponse.json(formatted.body, { status: formatted.status });
   }
 }

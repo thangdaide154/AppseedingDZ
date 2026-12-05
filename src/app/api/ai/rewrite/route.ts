@@ -3,7 +3,7 @@ import { z } from "zod";
 
 export const maxDuration = 60;
 import {
-  AiServiceError,
+  formatAiRouteError,
   ProductInfoSchema,
   rewriteSingleMessageWithOpenAI,
 } from "@/lib/openai-server";
@@ -44,19 +44,7 @@ export async function POST(req: Request) {
     const text = await rewriteSingleMessageWithOpenAI(parsed.data);
     return NextResponse.json({ text });
   } catch (err) {
-    if (err instanceof AiServiceError) {
-      return NextResponse.json(
-        { error: err.message, code: err.code },
-        { status: err.status }
-      );
-    }
-    const message =
-      err instanceof Error
-        ? err.message
-        : "Không thể viết lại tin nhắn lúc này. Vui lòng thử lại.";
-    return NextResponse.json(
-      { error: `Lỗi viết lại tin: ${message}`, code: "AI_REQUEST_FAILED" },
-      { status: 500 }
-    );
+    const formatted = formatAiRouteError(err, "Lỗi viết lại tin");
+    return NextResponse.json(formatted.body, { status: formatted.status });
   }
 }

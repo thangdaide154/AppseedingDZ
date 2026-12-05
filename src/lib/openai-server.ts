@@ -1,3 +1,4 @@
+import dns from "node:dns";
 import OpenAI from "openai";
 import { z } from "zod";
 import type {
@@ -8,6 +9,8 @@ import type {
   SeedingIdea,
 } from "@/types/seeding";
 import { createId } from "@/lib/defaults";
+
+dns.setDefaultResultOrder("ipv4first");
 
 export class AiServiceError extends Error {
   code: string;
@@ -21,8 +24,54 @@ export class AiServiceError extends Error {
   }
 }
 
+function sanitizeOpenAiKey(raw: string | undefined): string {
+  return (raw ?? "").replace(/\s+/g, "").replace(/^["']|["']$/g, "");
+}
+
+function redactSecrets(text: string): string {
+  return text
+    .replace(/Bearer\s+[^\s]+/gi, "Bearer [REDACTED]")
+    .replace(/sk-[A-Za-z0-9_-]{8,}/g, "sk-[REDACTED]");
+}
+
+export function formatAiRouteError(
+  err: unknown,
+  prefix: string
+): { status: number; body: { error: string; code: string } } {
+  if (err instanceof AiServiceError) {
+    return {
+      status: err.status,
+      body: { error: err.message, code: err.code },
+    };
+  }
+  const message =
+    err instanceof Error
+      ? redactSecrets(err.message)
+      : "Không thể kết nối OpenAI lúc này. Vui lòng thử lại.";
+  const cause =
+    err && typeof err === "object" && "cause" in err
+      ? (err as { cause?: unknown }).cause
+      : undefined;
+  const causeCode =
+    cause && typeof cause === "object" && "code" in cause
+      ? String((cause as { code?: unknown }).code ?? "")
+      : "";
+  const causeMessage =
+    cause instanceof Error
+      ? redactSecrets(cause.message)
+      : cause && typeof cause === "object" && "message" in cause
+        ? redactSecrets(String((cause as { message?: unknown }).message ?? ""))
+        : "";
+  const detail = [causeCode, causeMessage].filter(Boolean).join(" - ");
+  const fullMessage = detail ? `${prefix}: ${message} (${detail})` : `${prefix}: ${message}`;
+  return {
+    status: 500,
+    body: { error: fullMessage, code: "AI_REQUEST_FAILED" },
+  };
+}
+
 export function getOpenAiConfig(): { configured: boolean; model: string } {
-  const apiKey = process.env.OPENAI_API_KEY?.trim() ?? "";
+  const apiKey = sanitizeOpenAiKey(process.env.OPENAI_API_KEY);
   const model = process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
   return {
     configured: apiKey.length > 0,
@@ -31,19 +80,31 @@ export function getOpenAiConfig(): { configured: boolean; model: string } {
 }
 
 function getOpenAiClient(): { client: OpenAI; model: string } {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
+  const apiKey = sanitizeOpenAiKey(process.env.OPENAI_API_KEY);
   const model = process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
 
   if (!apiKey) {
     throw new AiServiceError(
-      "Chưa cấu hình OPENAI_API_KEY trên máy chủ. Hãy thêm OPENAI_API_KEY vào tệp .env.local rồi khởi động lại máy chủ để dùng tính năng AI (bạn vẫn có thể nhập tay, chỉnh sửa và xuất PNG bình thường).",
+      "Chưa cấu hình OPENAI_API_KEY trên máy chủ. Hãy thêm OPENAI_API_KEY vào biến môi trường rồi khởi động lại máy chủ để dùng tính năng AI.",
       "MISSING_OPENAI_KEY",
       400
     );
   }
 
+  if (!/^[\x21-\x7E]+$/.test(apiKey)) {
+    throw new AiServiceError(
+      "OPENAI_API_KEY trên máy chủ chứa ký tự không hợp lệ. Vui lòng kiểm tra và dán lại đúng mã khóa (không kèm dấu ngoặc hay ký tự lạ).",
+      "INVALID_OPENAI_KEY",
+      400
+    );
+  }
+
   return {
-    client: new OpenAI({ apiKey }),
+    client: new OpenAI({
+      apiKey,
+      timeout: 45_000,
+      maxRetries: 2,
+    }),
     model,
   };
 }
@@ -552,15 +613,51 @@ export async function generateDialogueFromOpenAI(params: {
   }
 
   const data = validated.data;
-  if (data.messages.length !== params.messageCount) {
+  if (data.messages.length === 0) {
     throw new AiServiceError(
-      `AI trả về ${data.messages.length} tin nhắn, không khớp số lượng ${params.messageCount} tin đã yêu cầu. Vui lòng bấm thử lại.`,
+      "AI không tạo được tin nhắn nào. Vui lòng bấm thử lại.",
+      "EMPTY_AI_RESPONSE",
+      502
+    );
+  }
+  if (
+    data.messages.length < params.messageCount &&
+    params.messageCount - data.messages.length > 4
+  ) {
+    throw new AiServiceError(
+      `AI trả về ${data.messages.length} tin nhắn, ít hơn nhiều so với ${params.messageCount} tin đã yêu cầu. Vui lòng bấm thử lại.`,
       "MESSAGE_COUNT_MISMATCH",
       502
     );
   }
 
-  const normalizedMessages: ChatMessage[] = data.messages.map((item) => {
+  let rawMessages = data.messages.slice(0, params.messageCount);
+  while (rawMessages.length < params.messageCount) {
+    const prev = rawMessages[rawMessages.length - 1];
+    const nextSender: "customer" | "shop" =
+      prev?.sender === "customer" ? "shop" : "customer";
+    const timeMatch = /^(\d{1,2}):(\d{2})$/.exec(prev?.timestampText?.trim() || data.startTime);
+    const totalMins = timeMatch
+      ? ((Number(timeMatch[1]) * 60 + Number(timeMatch[2]) + 1) % (24 * 60))
+      : 16 * 60 + 10 + rawMessages.length;
+    const nextTime = `${String(Math.floor(totalMins / 60)).padStart(2, "0")}:${String(totalMins % 60).padStart(2, "0")}`;
+    rawMessages = [
+      ...rawMessages,
+      {
+        sender: nextSender,
+        kind: "text",
+        text:
+          nextSender === "shop"
+            ? "Dạ vâng, cần hỗ trợ thêm cứ nhắn shop em nhé!"
+            : "Ok shop nhé!",
+        timestampText: nextTime,
+        imageSlots: [],
+        reactions: [],
+      },
+    ];
+  }
+
+  const normalizedMessages: ChatMessage[] = rawMessages.map((item) => {
     const cleanSlots =
       item.kind === "text"
         ? []

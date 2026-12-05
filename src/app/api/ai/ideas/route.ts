@@ -3,7 +3,7 @@ import { z } from "zod";
 
 export const maxDuration = 60;
 import {
-  AiServiceError,
+  formatAiRouteError,
   generateIdeasFromOpenAI,
   ProductInfoSchema,
 } from "@/lib/openai-server";
@@ -42,19 +42,7 @@ export async function POST(req: Request) {
     const ideas = await generateIdeasFromOpenAI(parsed.data.product);
     return NextResponse.json({ ideas });
   } catch (err) {
-    if (err instanceof AiServiceError) {
-      return NextResponse.json(
-        { error: err.message, code: err.code },
-        { status: err.status }
-      );
-    }
-    const message =
-      err instanceof Error
-        ? err.message
-        : "Không thể kết nối OpenAI lúc này. Vui lòng thử lại.";
-    return NextResponse.json(
-      { error: `Lỗi tạo ý tưởng: ${message}`, code: "AI_REQUEST_FAILED" },
-      { status: 500 }
-    );
+    const formatted = formatAiRouteError(err, "Lỗi tạo ý tưởng");
+    return NextResponse.json(formatted.body, { status: formatted.status });
   }
 }
