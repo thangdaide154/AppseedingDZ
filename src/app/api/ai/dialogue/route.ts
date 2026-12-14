@@ -18,6 +18,7 @@ const RequestSchema = z.object({
   customerName: z.string().optional(),
   customerGender: z.string().optional(),
   shopCallName: z.string().optional(),
+  chatTitle: z.string().optional(),
   startTime: z.string().optional(),
   idea: SeedingIdeaInputSchema.optional(),
   messageCount: z.number().int().min(2).max(30),

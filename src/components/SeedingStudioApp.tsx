@@ -392,6 +392,9 @@ export function SeedingStudioApp() {
           customerName: sourceDraft.conversation.customerName,
           customerGender: sourceDraft.conversation.customerGender,
           shopCallName: sourceDraft.conversation.shopCallName,
+          chatTitle: sourceDraft.conversation.chatTitleOverridden
+            ? sourceDraft.conversation.chatTitle
+            : sourceDraft.name,
           startTime: sourceDraft.conversation.startTime,
           messageCount: sourceDraft.messageCount,
           availableImages,

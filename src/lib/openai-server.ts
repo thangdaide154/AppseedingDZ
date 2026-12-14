@@ -154,7 +154,10 @@ export function buildProductContextText(product: ProductInfo): string {
   if (product.targetAudience.trim()) {
     lines.push(`Nhóm khách hàng: ${product.targetAudience.trim()}`);
   }
-  if (product.addressingStyle.trim()) {
+  if (
+    product.addressingStyle.trim() &&
+    product.addressingStyle.trim() !== "Shop em - Anh/Chị"
+  ) {
     lines.push(`Cách xưng hô: ${product.addressingStyle.trim()}`);
   }
   if (product.contentGoal.trim()) {
@@ -397,8 +400,117 @@ const REALISM_INSTRUCTION_MAP: Record<string, string> = {
   "Sử dụng 1 số từ teencode":
     "Xen kẽ tự nhiên một số từ teencode / cách nhắn trẻ trung phổ biến trên mạng Việt Nam (ví dụ: 'hông', 'zậy', 'okila', 'xịn xò', 'j v', 'ukm', 'hem', 'iu') chủ yếu ở phía Khách với mức vừa phải, dễ hiểu.",
   "Đặt hàng (khách để lại địa chỉ + SĐT)":
-    "Ở phần gần cuối hội thoại, cho Khách chủ động chốt đặt hàng và nhắn rõ địa chỉ giao hàng tại Việt Nam (số nhà, đường/ngõ, phường/xã, quận/huyện, tỉnh/thành cụ thể) cùng số điện thoại 10 chữ số kiểu Việt Nam (ví dụ 09xx... hoặc số mẫu 0987xxx456), sau đó Shop xác nhận lại đơn hàng, địa chỉ và SĐT cho khách.",
+    "Ở phần gần cuối hội thoại, cho Khách chủ động chốt đặt hàng và nhắn rõ địa chỉ giao hàng thật tại Việt Nam (số nhà/ngõ/thôn, tên đường/làng, phường/xã, quận/huyện, tỉnh/thành phố cụ thể có thật ngoài đời; nếu tiêu đề/dàn ý có nhắc tên tỉnh thành như Hưng Yên, Hà Nội, TP.HCM... thì lấy đúng địa chỉ thuộc tỉnh thành đó) cùng số điện thoại di động Việt Nam 10 chữ số ngẫu nhiên tự nhiên (chữ số xáo trộn tự nhiên, tuyệt đối không dùng chuỗi số đếm xuôi/ngược hoặc lặp số, không dùng địa chỉ chữ cái chung chung). Sau đó Shop xác nhận lại đơn hàng, địa chỉ và SĐT cho khách.",
 };
+
+const REALISTIC_VN_ADDRESSES_BY_HINT: Array<{ keywords: string[]; addresses: string[] }> = [
+  {
+    keywords: ["hung yen", "hưng yên"],
+    addresses: [
+      "Số 48 Nguyễn Văn Linh, P. Hiến Nam, TP. Hưng Yên, Hưng Yên",
+      "Thôn Nhân Lý, xã Nguyễn Trãi, huyện Ân Thi, tỉnh Hưng Yên",
+      "Số 16 đường Chùa Chuông, P. Hiến Nam, TP. Hưng Yên, Hưng Yên",
+    ],
+  },
+  {
+    keywords: ["ha noi", "hà nội", "cau giay", "cầu giấy", "me linh", "mê linh"],
+    addresses: [
+      "Số 24 ngõ 165 Cầu Giấy, P. Dịch Vọng, Q. Cầu Giấy, Hà Nội",
+      "Số 108 Trần Duy Hưng, P. Trung Hòa, Q. Cầu Giấy, Hà Nội",
+      "Thôn Hạ Lôi, xã Mê Linh, huyện Mê Linh, Hà Nội",
+    ],
+  },
+  {
+    keywords: ["hcm", "sài gòn", "sai gon", "tp.hcm"],
+    addresses: [
+      "Số 112 Nguyễn Đình Chiểu, P. Đa Kao, Quận 1, TP.HCM",
+      "Số 74 Phan Xích Long, P. 2, Q. Phú Nhuận, TP.HCM",
+    ],
+  },
+  {
+    keywords: ["da nang", "đà nẵng"],
+    addresses: [
+      "Số 35 Nguyễn Văn Thoại, P. An Hải Đông, Q. Sơn Trà, Đà Nẵng",
+    ],
+  },
+  {
+    keywords: ["hai phong", "hải phòng"],
+    addresses: [
+      "Số 89 Lạch Tray, P. Đổng Quốc Bình, Q. Ngô Quyền, Hải Phòng",
+    ],
+  },
+];
+
+const REALISTIC_VN_ADDRESSES = [
+  "Số 48 Nguyễn Văn Linh, P. Hiến Nam, TP. Hưng Yên, Hưng Yên",
+  "Số 24 ngõ 165 Cầu Giấy, P. Dịch Vọng, Q. Cầu Giấy, Hà Nội",
+  "Số 112 Nguyễn Đình Chiểu, P. Đa Kao, Quận 1, TP.HCM",
+  "Số 67 Trần Phú, P. Cái Khế, Q. Ninh Kiều, Cần Thơ",
+  "Số 35 Nguyễn Văn Thoại, P. An Hải Đông, Q. Sơn Trà, Đà Nẵng",
+  "Số 89 Lạch Tray, P. Đổng Quốc Bình, Q. Ngô Quyền, Hải Phòng",
+  "Số 19 Lý Thái Tổ, P. Đại Phúc, TP. Bắc Ninh, Bắc Ninh",
+  "Số 214 Cách Mạng Tháng Tám, P. Chánh Nghĩa, TP. Thủ Dầu Một, Bình Dương",
+  "Số 53 Trần Hưng Đạo, P. Bà Triệu, TP. Nam Định, Nam Định",
+];
+
+function stripDiacriticsLower(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[đĐ]/g, "d")
+    .toLowerCase();
+}
+
+function buildRealisticVietnamOrderSample(contextText = ""): {
+  address: string;
+  phone: string;
+} {
+  const normalizedCtx = stripDiacriticsLower(contextText);
+  let pool = REALISTIC_VN_ADDRESSES;
+  for (const group of REALISTIC_VN_ADDRESSES_BY_HINT) {
+    if (group.keywords.some((kw) => normalizedCtx.includes(stripDiacriticsLower(kw)))) {
+      pool = group.addresses;
+      break;
+    }
+  }
+  const address = pool[Math.floor(Math.random() * pool.length)];
+  const prefixes = ["098", "097", "096", "091", "094", "090", "093", "035", "038", "086"];
+  const prefix = prefixes[Math.floor(Math.random() * prefixes.length)];
+  let tail = "";
+  for (let i = 0; i < 7; i++) {
+    tail += String(Math.floor(Math.random() * 10));
+  }
+  if (/^(\d)\1+$/.test(tail) || tail === "7654321" || tail === "1234567" || tail === "3456789") {
+    tail = "4829153";
+  }
+  return { address, phone: `${prefix}${tail}` };
+}
+
+function normalizeShopCallName(raw?: string): string {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return "";
+  const genericSingle = new Set([
+    "shop",
+    "em",
+    "ad",
+    "admin",
+    "bạn",
+    "ban",
+    "anh",
+    "chị",
+    "chi",
+    "cô",
+    "co",
+    "chú",
+    "chu",
+    "bác",
+    "bac",
+  ]);
+  if (!/\s/.test(trimmed) && !genericSingle.has(trimmed.toLowerCase())) {
+    return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+  }
+  return trimmed;
+}
 
 const RawDialogueItemSchema = z.object({
   sender: z.enum(["customer", "shop"]),
@@ -448,6 +560,7 @@ export async function generateDialogueFromOpenAI(params: {
   customerName?: string;
   customerGender?: string;
   shopCallName?: string;
+  chatTitle?: string;
   startTime?: string;
   idea?: SeedingIdea;
   messageCount: number;
@@ -459,6 +572,15 @@ export async function generateDialogueFromOpenAI(params: {
   const { client, model } = getOpenAiClient();
   const productText = await enrichProductContextWithPublicLinks(params.product);
   const availableIdSet = new Set(params.availableImages.map((img) => img.id));
+  const formattedShopCall = normalizeShopCallName(params.shopCallName);
+  const hasOrderOption = params.realismOptions.includes(
+    "Đặt hàng (khách để lại địa chỉ + SĐT)"
+  );
+  const orderSample = hasOrderOption
+    ? buildRealisticVietnamOrderSample(
+        `${params.chatTitle ?? ""} ${params.desiredOutline ?? ""} ${params.product.freeformDescription ?? ""}`
+      )
+    : null;
 
   const imagesSection =
     params.availableImages.length > 0
@@ -481,6 +603,9 @@ export async function generateDialogueFromOpenAI(params: {
     "QUY TẮC BẮT BUỘC:",
     `1. Trả về ĐÚNG ${params.messageCount} tin nhắn trong mảng messages (không nhiều hơn, không ít hơn).`,
     "2. Viết tiếng Việt tự nhiên theo vai (Khách / Shop) và đúng cách xưng hô được cung cấp. Mỗi tin tập trung vào một ý ngắn gọn, cho phép một người gửi vài tin liên tiếp. Khách có thể hỏi thêm hoặc còn phân vân. Kết thúc phù hợp với dạng seeding đã chọn.",
+    formattedShopCall
+      ? `2b. QUY TẮC XƯNG HÔ VỚI SHOP (BẮT BUỘC TUÂN THỦ): Khách gọi người bán là "${formattedShopCall}". Mọi câu Khách chào mở đầu hoặc gọi/hỏi Shop đều PHẢI dùng đúng "${formattedShopCall}" (ví dụ: "Chào ${formattedShopCall}...", "${formattedShopCall} ơi...", "...sao hả ${formattedShopCall}?"). TUYỆT ĐỐI KHÔNG tự đổi thành "Chào em", "em ơi" hay "shop ơi" thay cho "${formattedShopCall}".`
+      : "",
     "3. TRUNG THỰC DỮ KIỆN: Dùng đúng tên mẫu mã, số liệu và chính sách có trong thông tin sản phẩm. Nếu thiếu giá, thời hạn bảo hành hoặc thông số chi tiết, cho Shop hỏi lại hoặc hẹn kiểm tra/báo lại — TUYỆT ĐỐI KHÔNG tự đặt con số, không bịa trải nghiệm đã mua hay lời chứng thực giả.",
     "4. Với sản phẩm sức khỏe, chỉ bám vào tính năng đã nhập, tuyệt đối không hứa hẹn chữa khỏi hoặc dựng kết quả điều trị.",
     "5. CHÈN ẢNH: Khi phù hợp ngữ cảnh (hoặc khi dạng seeding yêu cầu cho xem ảnh/video thật), có thể dùng kind='image' (1 slot) hoặc kind='album' (2-3 slots). CHỈ được dùng assetId nằm trong danh sách ảnh khả dụng; nếu không có ảnh phù hợp, đặt assetId=null và ghi gợi ý cụ thể vào placeholderText (ví dụ: 'Chọn ảnh bảng điều khiển'). Nếu kind='text', để imageSlots là mảng rỗng [].",
@@ -509,11 +634,17 @@ export async function generateDialogueFromOpenAI(params: {
     params.customerName && params.customerName !== "Khách hàng"
       ? `Tên khách hàng cần xưng hô trong hội thoại: ${params.customerName}`
       : "",
+    params.chatTitle?.trim()
+      ? `Tiêu đề / bối cảnh hội thoại (có thể chứa tên hoặc tỉnh/thành của khách): ${params.chatTitle.trim()}`
+      : "",
     params.customerGender
       ? `Giới tính / cách gọi khách hàng: ${GENDER_ADDRESSING_MAP[params.customerGender] ?? GENDER_ADDRESSING_MAP.auto}`
       : "",
-    params.shopCallName?.trim()
-      ? `Cách khách hàng gọi Shop ("Tên gọi Shop"): "${params.shopCallName.trim()}" — Khách BẮT BUỘC dùng cách gọi này khi gọi Shop/nhân viên (ví dụ gọi "em ơi", tên nhân viên hoặc "shop ơi"...), và Shop tự xưng tương ứng cho khớp vai.`
+    formattedShopCall
+      ? `Tên gọi Shop BẮT BUỘC Khách dùng khi gọi Shop/nhân viên: "${formattedShopCall}" (ngay câu chào đầu tiên phải chào "${formattedShopCall}", KHÔNG chào "em" trừ khi Tên gọi Shop là "em").`
+      : "",
+    orderSample
+      ? `Dữ liệu đặt hàng mẫu CHÂN THẬT để Khách dùng khi chốt đơn (dùng đúng số điện thoại và địa chỉ thật này hoặc địa chỉ thật cùng khu vực): Địa chỉ "${orderSample.address}", SĐT "${orderSample.phone}".`
       : "",
     params.startTime ? `Giờ bắt đầu hội thoại: ${params.startTime}` : "",
     "",
@@ -701,7 +832,12 @@ export async function generateDialogueFromOpenAI(params: {
       id: createId("msg"),
       sender: item.sender,
       kind: item.kind,
-      text: item.text.trim(),
+      text: orderSample
+        ? item.text
+            .trim()
+            .replace(/\b0(?:987654321|123456789|912345678|900000000|999999999)\b/g, orderSample.phone)
+            .replace(/\b123\s+[Đđ]ường\s+ABC(?:,\s*Phường\s*1,\s*Quận\s*2(?:,\s*TP\.?\s*HCM)?)?/gi, orderSample.address)
+        : item.text.trim(),
       images: cleanSlots,
       timestampText: item.timestampText.trim() || data.startTime,
       showTime: true,
@@ -771,9 +907,14 @@ export async function rewriteSingleMessageWithOpenAI(params: {
         content: [
           "Bạn đang chỉnh sửa DUY NHẤT một tin nhắn trong hội thoại seeding tiếng Việt.",
           "Hãy viết một phương án thay thế tự nhiên, khớp mạch với các tin trước và sau, đúng vai người gửi, đúng cách xưng hô.",
+          normalizeShopCallName(params.shopCallName)
+            ? `Nếu là tin của Khách và có gọi người bán, BẮT BUỘC gọi đúng "${normalizeShopCallName(params.shopCallName)}" (không tự đổi thành "em" hay "shop").`
+            : "",
           "Tuyệt đối tuân thủ dữ kiện sản phẩm, không tự bịa giá, bảo hành hay thông số chưa được cung cấp.",
           "Chỉ trả về nội dung câu thay thế cho đúng tin được đánh dấu.",
-        ].join("\n"),
+        ]
+          .filter(Boolean)
+          .join("\n"),
       },
       {
         role: "user",
