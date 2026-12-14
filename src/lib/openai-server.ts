@@ -396,6 +396,8 @@ const REALISM_INSTRUCTION_MAP: Record<string, string> = {
     "Cho Khách trò chuyện, tán gẫu thêm đôi câu đời thường thân thiện với shop (bắt chuyện nhẹ, hỏi thăm hoặc chia sẻ vui ngắn gọn) để mạch chat tự nhiên như người thật.",
   "Sử dụng 1 số từ teencode":
     "Xen kẽ tự nhiên một số từ teencode / cách nhắn trẻ trung phổ biến trên mạng Việt Nam (ví dụ: 'hông', 'zậy', 'okila', 'xịn xò', 'j v', 'ukm', 'hem', 'iu') chủ yếu ở phía Khách với mức vừa phải, dễ hiểu.",
+  "Đặt hàng (khách để lại địa chỉ + SĐT)":
+    "Ở phần gần cuối hội thoại, cho Khách chủ động chốt đặt hàng và nhắn rõ địa chỉ giao hàng tại Việt Nam (số nhà, đường/ngõ, phường/xã, quận/huyện, tỉnh/thành cụ thể) cùng số điện thoại 10 chữ số kiểu Việt Nam (ví dụ 09xx... hoặc số mẫu 0987xxx456), sau đó Shop xác nhận lại đơn hàng, địa chỉ và SĐT cho khách.",
 };
 
 const RawDialogueItemSchema = z.object({
@@ -435,14 +437,17 @@ const GENDER_ADDRESSING_MAP: Record<string, string> = {
   ban: "Shop gọi khách là 'bạn' (hoặc 'bạn + tên'), khách tự xưng 'mình'. Tuyệt đối không gọi 'anh/chị'.",
   co: "Khách là Cô lớn tuổi — Shop gọi khách là 'cô' (hoặc 'cô + tên') lễ phép, khách tự xưng 'cô'.",
   chu: "Khách là Chú lớn tuổi — Shop gọi khách là 'chú' (hoặc 'chú + tên') lễ phép, khách tự xưng 'chú'.",
+  bac: "Khách lớn tuổi gọi là 'bác' — Shop BẮT BUỘC gọi khách là 'bác' (hoặc 'bác + tên') lễ phép, Shop xưng 'cháu' hoặc 'em' phù hợp, khách tự xưng 'bác' hoặc 'tôi'. Tuyệt đối không gọi 'anh/chị'.",
 };
 
 export async function generateDialogueFromOpenAI(params: {
   product: ProductInfo;
   seedingType: string;
+  desiredOutline?: string;
   realismOptions: string[];
   customerName?: string;
   customerGender?: string;
+  shopCallName?: string;
   startTime?: string;
   idea?: SeedingIdea;
   messageCount: number;
@@ -491,6 +496,9 @@ export async function generateDialogueFromOpenAI(params: {
     "",
     "=== DẠNG SEEDING MONG MUỐN ===",
     params.seedingType,
+    params.desiredOutline?.trim()
+      ? `\n=== DÀN Ý MONG MUỐN & DỮ LIỆU BỔ SUNG (BẮT BUỘC BÁM SÁT) ===\n${params.desiredOutline.trim()}`
+      : "",
     params.idea?.context?.trim()
       ? `Ghi chú bổ sung: ${params.idea.context.trim()}`
       : "",
@@ -503,6 +511,9 @@ export async function generateDialogueFromOpenAI(params: {
       : "",
     params.customerGender
       ? `Giới tính / cách gọi khách hàng: ${GENDER_ADDRESSING_MAP[params.customerGender] ?? GENDER_ADDRESSING_MAP.auto}`
+      : "",
+    params.shopCallName?.trim()
+      ? `Cách khách hàng gọi Shop ("Tên gọi Shop"): "${params.shopCallName.trim()}" — Khách BẮT BUỘC dùng cách gọi này khi gọi Shop/nhân viên (ví dụ gọi "em ơi", tên nhân viên hoặc "shop ơi"...), và Shop tự xưng tương ứng cho khớp vai.`
       : "",
     params.startTime ? `Giờ bắt đầu hội thoại: ${params.startTime}` : "",
     "",
@@ -729,6 +740,7 @@ const RewriteResponseSchema = z.object({
 export async function rewriteSingleMessageWithOpenAI(params: {
   product: ProductInfo;
   customerGender?: string;
+  shopCallName?: string;
   messages: Array<{ id: string; sender: "customer" | "shop"; kind: string; text: string }>;
   targetMessageId: string;
   instruction?: string;
@@ -775,6 +787,9 @@ export async function rewriteSingleMessageWithOpenAI(params: {
           `Tin cần viết lại (#${targetIndex + 1}, vai: ${target.sender === "customer" ? "Khách" : "Shop"}): "${target.text}"`,
           params.customerGender
             ? `Giới tính / cách gọi khách: ${GENDER_ADDRESSING_MAP[params.customerGender] ?? GENDER_ADDRESSING_MAP.auto}`
+            : "",
+          params.shopCallName?.trim()
+            ? `Cách khách hàng gọi Shop ("Tên gọi Shop"): "${params.shopCallName.trim()}"`
             : "",
           params.instruction?.trim()
             ? `Ghi chú chỉnh sửa thêm: ${params.instruction.trim()}`

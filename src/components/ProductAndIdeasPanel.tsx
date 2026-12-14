@@ -32,6 +32,7 @@ interface ProductAndIdeasPanelProps {
   dialogueError: string | null;
   onUpdateProduct: (patch: Partial<ProductInfo>) => void;
   onUpdateSeedingType: (seedingType: string) => void;
+  onUpdateDesiredOutline: (desiredOutline: string) => void;
   onToggleRealismOption: (option: string) => void;
   onUpdateDraftName: (name: string) => void;
   onUpdateConversation: (patch: Partial<ConversationSettings>) => void;
@@ -49,6 +50,7 @@ export function ProductAndIdeasPanel({
   dialogueError,
   onUpdateProduct,
   onUpdateSeedingType,
+  onUpdateDesiredOutline,
   onToggleRealismOption,
   onUpdateDraftName,
   onUpdateConversation,
@@ -144,6 +146,24 @@ export function ProductAndIdeasPanel({
           </div>
         </div>
 
+        {/* Dàn ý mong muốn */}
+        <div>
+          <label
+            htmlFor="desired-outline-input"
+            className="mb-1.5 block text-xs font-bold text-slate-800"
+          >
+            Dàn ý mong muốn
+          </label>
+          <textarea
+            id="desired-outline-input"
+            rows={2}
+            value={draft.desiredOutline ?? ""}
+            onChange={(e) => onUpdateDesiredOutline(e.target.value)}
+            placeholder="Nhập dàn ý, tình huống cụ thể, chi tiết bổ sung hoặc điểm nhấn bạn muốn AI bám theo trong hội thoại seeding..."
+            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+          />
+        </div>
+
         {/* 3. Tùy chọn tăng sự chân thật */}
         <div className="border-t border-slate-100 pt-3">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -187,7 +207,7 @@ export function ProductAndIdeasPanel({
           </div>
         </div>
 
-        {/* 4. Thiết lập hội thoại (5 trường) */}
+        {/* 4. Thiết lập hội thoại */}
         <div className="border-t border-slate-100 pt-3">
           <h3 className="mb-2.5 text-xs font-bold text-slate-800">
             4. Thiết lập hội thoại
@@ -261,6 +281,25 @@ export function ProductAndIdeasPanel({
             </div>
 
             <div>
+              <label
+                htmlFor="shop-call-name-input"
+                className="mb-1 block text-xs font-semibold text-slate-700"
+              >
+                Tên gọi Shop
+              </label>
+              <input
+                id="shop-call-name-input"
+                type="text"
+                value={conversation.shopCallName ?? ""}
+                onChange={(e) =>
+                  onUpdateConversation({ shopCallName: e.target.value })
+                }
+                placeholder="Ví dụ: em ơi, shop ơi, bạn Lan..."
+                className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-sm text-slate-900 outline-none focus:border-sky-500"
+              />
+            </div>
+
+            <div>
               <div className="mb-1 flex items-center justify-between">
                 <label
                   htmlFor="chat-title-input"
@@ -320,7 +359,7 @@ export function ProductAndIdeasPanel({
               />
             </div>
 
-            <div>
+            <div className="sm:col-span-2 lg:col-span-3">
               <span className="mb-1 block text-xs font-semibold text-slate-700">
                 Avatar khách hàng
               </span>

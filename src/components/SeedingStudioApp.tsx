@@ -142,12 +142,14 @@ export function SeedingStudioApp() {
             seedingType: validTypes.has(d.seedingType)
               ? d.seedingType
               : SEEDING_TYPES[0],
+            desiredOutline: d.desiredOutline ?? "",
             realismOptions: Array.isArray(d.realismOptions)
               ? d.realismOptions.filter((opt) => validRealism.has(opt))
               : [],
             conversation: {
               ...d.conversation,
               customerGender: d.conversation?.customerGender || "auto",
+              shopCallName: d.conversation?.shopCallName ?? "",
             },
             presentation: {
               ...d.presentation,
@@ -385,9 +387,11 @@ export function SeedingStudioApp() {
         body: JSON.stringify({
           product: sourceDraft.product,
           seedingType: sourceDraft.seedingType,
+          desiredOutline: sourceDraft.desiredOutline,
           realismOptions: sourceDraft.realismOptions,
           customerName: sourceDraft.conversation.customerName,
           customerGender: sourceDraft.conversation.customerGender,
+          shopCallName: sourceDraft.conversation.shopCallName,
           startTime: sourceDraft.conversation.startTime,
           messageCount: sourceDraft.messageCount,
           availableImages,
@@ -700,6 +704,7 @@ export function SeedingStudioApp() {
         body: JSON.stringify({
           product: activeDraft.product,
           customerGender: activeDraft.conversation.customerGender,
+          shopCallName: activeDraft.conversation.shopCallName,
           targetMessageId: messageId,
           instruction,
           messages: activeDraft.messages.map((m) => ({
@@ -893,6 +898,12 @@ export function SeedingStudioApp() {
                     dialogueError={dialogueError}
                     onUpdateProduct={handleUpdateProduct}
                     onUpdateSeedingType={handleUpdateSeedingType}
+                    onUpdateDesiredOutline={(desiredOutline) =>
+                      commitDraftUpdate((prev) => ({
+                        ...prev,
+                        desiredOutline,
+                      }))
+                    }
                     onToggleRealismOption={handleToggleRealismOption}
                     onUpdateDraftName={handleUpdateDraftName}
                     onUpdateConversation={handleUpdateConversation}

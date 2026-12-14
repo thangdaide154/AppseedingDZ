@@ -1,7 +1,7 @@
 export type SenderRole = "customer" | "shop";
 export type MessageKind = "text" | "image" | "album";
 export type ExportMode = "single" | "double";
-export type CustomerGender = "auto" | "anh" | "chi" | "ban" | "co" | "chu";
+export type CustomerGender = "auto" | "anh" | "chi" | "ban" | "co" | "chu" | "bac";
 
 export interface ProductInfo {
   productName: string;
@@ -80,6 +80,7 @@ export interface ConversationSettings {
   customerName: string;
   customerGender: CustomerGender;
   shopName: string;
+  shopCallName: string;
   customerAvatarId?: string;
   shopAvatarId?: string;
   startDate: string;
@@ -91,6 +92,7 @@ export interface DraftDocument {
   name: string;
   product: ProductInfo;
   seedingType: string;
+  desiredOutline: string;
   realismOptions: string[];
   ideas: SeedingIdea[];
   selectedIdeaId: string | null;

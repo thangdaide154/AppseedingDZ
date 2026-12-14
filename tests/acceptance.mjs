@@ -262,11 +262,15 @@ async function main() {
   const realismCount = await page
     .locator('[data-testid="realism-options-grid"] button[role="checkbox"]')
     .count();
-  assert.equal(realismCount, 14, "Must provide 14 realism options");
+  assert.equal(realismCount, 15, "Must provide 15 realism options");
 
   await page.selectOption(
     "#seeding-type-select",
     "Từ phân vân trước mua đến tìm được mẫu phù hợp rồi đặt hàng"
+  );
+  await page.fill(
+    "#desired-outline-input",
+    "Khách hỏi lực hút rồi chốt đơn giao về Cầu Giấy"
   );
 
   // Verify removed buttons ("Bảng trống", "Ảnh SP") and removed fields ("Tên shop", "Ngày bắt đầu", "Avatar Shop") are absent
@@ -281,8 +285,16 @@ async function main() {
   await page.click('button[role="checkbox"]:has-text("Thêm emoji")');
   await page.click('button[role="checkbox"]:has-text("Tán ngẫu lại shop")');
   await page.click('button[role="checkbox"]:has-text("Sử dụng 1 số từ teencode")');
+  await page.click(
+    'button[role="checkbox"]:has-text("Đặt hàng (khách để lại địa chỉ + SĐT)")'
+  );
 
-  await page.selectOption("#customer-gender-select", "chi");
+  const genderCount = await page
+    .locator("#customer-gender-select option")
+    .count();
+  assert.equal(genderCount, 7, "Must provide 7 gender options including bac");
+  await page.selectOption("#customer-gender-select", "bac");
+  await page.fill("#shop-call-name-input", "em Lan ơi");
   // Typing '1' then '5' must not snap '1' to '2' while editing
   await page.click("#message-count-input");
   await page.keyboard.press("Control+A");
@@ -294,7 +306,12 @@ async function main() {
   await page.click('button:has-text("AI LÀM NỐT")');
 
   await page.waitForSelector('[data-testid="message-row-5"]');
-  assert.equal(capturedDialoguePayload?.customerGender, "chi");
+  assert.equal(capturedDialoguePayload?.customerGender, "bac");
+  assert.equal(capturedDialoguePayload?.shopCallName, "em Lan ơi");
+  assert.equal(
+    capturedDialoguePayload?.desiredOutline,
+    "Khách hỏi lực hút rồi chốt đơn giao về Cầu Giấy"
+  );
   assert.equal(
     capturedDialoguePayload?.product?.freeformDescription,
     "Máy hút chân không BJOB, có chế độ Khô/Ẩm, có dao cắt trượt"
@@ -308,6 +325,7 @@ async function main() {
     "Thêm emoji",
     "Tán ngẫu lại shop",
     "Sử dụng 1 số từ teencode",
+    "Đặt hàng (khách để lại địa chỉ + SĐT)",
   ]);
   assert.equal(capturedDialoguePayload?.messageCount, 6);
   const rowCountCa1 = await page.locator('[data-testid^="message-row-"]').count();

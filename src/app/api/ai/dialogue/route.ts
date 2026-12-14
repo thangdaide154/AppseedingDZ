@@ -13,9 +13,11 @@ import {
 const RequestSchema = z.object({
   product: ProductInfoSchema,
   seedingType: z.string().trim().min(1, "Vui lòng chọn dạng seeding."),
+  desiredOutline: z.string().optional(),
   realismOptions: z.array(z.string()).default([]),
   customerName: z.string().optional(),
   customerGender: z.string().optional(),
+  shopCallName: z.string().optional(),
   startTime: z.string().optional(),
   idea: SeedingIdeaInputSchema.optional(),
   messageCount: z.number().int().min(2).max(30),

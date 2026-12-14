@@ -11,6 +11,7 @@ import {
 const RequestSchema = z.object({
   product: ProductInfoSchema,
   customerGender: z.string().optional(),
+  shopCallName: z.string().optional(),
   targetMessageId: z.string().min(1),
   instruction: z.string().optional(),
   messages: z

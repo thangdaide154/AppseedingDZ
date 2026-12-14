@@ -35,6 +35,7 @@ export const REALISM_OPTIONS = [
   "Thả cảm xúc",
   "Tán ngẫu lại shop",
   "Sử dụng 1 số từ teencode",
+  "Đặt hàng (khách để lại địa chỉ + SĐT)",
 ] as const;
 
 export const CUSTOMER_GENDER_OPTIONS = [
@@ -44,6 +45,7 @@ export const CUSTOMER_GENDER_OPTIONS = [
   { value: "ban", label: "Trung tính (gọi Bạn)" },
   { value: "co", label: "Cô (lớn tuổi)" },
   { value: "chu", label: "Chú (lớn tuổi)" },
+  { value: "bac", label: "Bác (lớn tuổi)" },
 ] as const;
 
 export function createId(prefix = "id"): string {
@@ -122,6 +124,7 @@ export function createEmptyDraft(name = "Bản nháp mới"): DraftDocument {
     name,
     product: createDefaultProductInfo(),
     seedingType: SEEDING_TYPES[0],
+    desiredOutline: "",
     realismOptions: [],
     ideas: [],
     selectedIdeaId: null,
@@ -134,6 +137,7 @@ export function createEmptyDraft(name = "Bản nháp mới"): DraftDocument {
       customerName: "Khách hàng",
       customerGender: "auto",
       shopName: "Shop",
+      shopCallName: "",
       startDate: today,
       startTime: "16:10",
     },
