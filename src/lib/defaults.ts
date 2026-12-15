@@ -52,7 +52,15 @@ export const DEFAULT_FONT_FAMILY = "Be Vietnam Pro";
 
 export const BUILTIN_FONT_OPTIONS = [
   { value: "Be Vietnam Pro", label: "Be Vietnam Pro (Mặc định)" },
-  { value: "Roboto", label: "Roboto" },
+  {
+    value: "iOS (SF Pro / SF UI)",
+    label: "iOS — SF Pro Text, SF Pro Display, SF UI Text, SF UI Display",
+  },
+  { value: "SF Pro Text", label: "iOS — SF Pro Text" },
+  { value: "SF Pro Display", label: "iOS — SF Pro Display" },
+  { value: "SF UI Text", label: "iOS — SF UI Text" },
+  { value: "SF UI Display", label: "iOS — SF UI Display" },
+  { value: "Roboto", label: "Android — Roboto" },
   { value: "Open Sans", label: "Open Sans" },
   { value: "Montserrat", label: "Montserrat" },
   { value: "Inter", label: "Inter" },
@@ -65,6 +73,17 @@ export const BUILTIN_FONT_OPTIONS = [
 export function buildFontFamilyCss(fontFamily?: string): string {
   const clean = (fontFamily ?? "").trim() || DEFAULT_FONT_FAMILY;
   const escaped = clean.replace(/["'\\]/g, "");
+  if (clean === "iOS (SF Pro / SF UI)") {
+    return `-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'SF UI Text', 'SF UI Display', 'Inter', system-ui, sans-serif`;
+  }
+  if (
+    clean === "SF Pro Text" ||
+    clean === "SF Pro Display" ||
+    clean === "SF UI Text" ||
+    clean === "SF UI Display"
+  ) {
+    return `'${escaped}', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'SF UI Text', 'SF UI Display', 'Inter', system-ui, sans-serif`;
+  }
   if (clean === "Times New Roman") {
     return `'Times New Roman', Georgia, serif`;
   }

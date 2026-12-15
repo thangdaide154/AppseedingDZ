@@ -714,6 +714,24 @@ async function main() {
     `Font size slider must scale header title, icons, and composer: ${JSON.stringify({ metricsAt22, metricsAt30 })}`
   );
 
+  await page.selectOption("#font-family-select", "iOS (SF Pro / SF UI)");
+  const iosFontCss = await offscreenCanvas0.evaluate((el) => {
+    return el.firstElementChild?.style.fontFamily || "";
+  });
+  assert.ok(
+    iosFontCss.includes("SF Pro Text") &&
+      iosFontCss.includes("SF Pro Display") &&
+      iosFontCss.includes("SF UI Text") &&
+      iosFontCss.includes("SF UI Display"),
+    `Expected iOS SF font stack in ${iosFontCss}`
+  );
+
+  await page.selectOption("#font-family-select", "Roboto");
+  const androidFontCss = await offscreenCanvas0.evaluate((el) => {
+    return el.firstElementChild?.style.fontFamily || "";
+  });
+  assert.ok(androidFontCss.includes("Roboto"), `Expected Roboto in ${androidFontCss}`);
+
   await page.selectOption("#font-family-select", "Montserrat");
   const selectedFontCss = await offscreenCanvas0.evaluate((el) => {
     return el.firstElementChild?.style.fontFamily || "";
