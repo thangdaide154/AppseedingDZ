@@ -250,8 +250,9 @@ export async function splitTwoColumnChatImageIfDetected(
       try {
         const w = img.naturalWidth || 1;
         const h = img.naturalHeight || 1;
-        // Single vertical mobile chat screenshots are tall (ratio < 0.85)
-        if (w / h < 0.85 || w < 200 || h < 200) {
+        // Only split genuine 2-column side-by-side chat frames (ratio ~0.85..1.65); wide PC windows (>1.65) stay intact
+        const ratio = w / h;
+        if (ratio < 0.85 || ratio > 1.65 || w < 200 || h < 200) {
           resolve([dataUrl]);
           return;
         }
@@ -266,9 +267,9 @@ export async function splitTwoColumnChatImageIfDetected(
         }
         ctx.drawImage(img, 0, 0, w, h);
 
-        const yStart = Math.floor(h * 0.14);
-        const yEnd = Math.floor(h * 0.86);
-        const yStep = Math.max(2, Math.floor((yEnd - yStart) / 80));
+        const yStart = Math.floor(h * 0.02);
+        const yEnd = Math.ceil(h * 0.98);
+        const yStep = Math.max(2, Math.floor((yEnd - yStart) / 96));
         const xMin = Math.floor(w * 0.43);
         const xMax = Math.ceil(w * 0.57);
         const colData = ctx.getImageData(xMin, yStart, xMax - xMin + 1, yEnd - yStart);
@@ -287,7 +288,7 @@ export async function splitTwoColumnChatImageIfDetected(
               colData.data[idx + 2],
             ]);
           }
-          if (samples.length < 10) continue;
+          if (samples.length < 12) continue;
           const mid = samples[Math.floor(samples.length / 2)];
           let uniformCount = 0;
           for (const [r, g, b] of samples) {
@@ -302,7 +303,7 @@ export async function splitTwoColumnChatImageIfDetected(
           const score = uniformCount / samples.length;
           const distFromCenter = Math.abs(xMin + dx - w / 2);
           if (
-            score > 0.88 &&
+            score > 0.9 &&
             (score > bestScore + 0.02 ||
               (Math.abs(score - bestScore) <= 0.02 &&
                 bestX !== -1 &&
@@ -314,13 +315,8 @@ export async function splitTwoColumnChatImageIfDetected(
         }
 
         if (bestX === -1) {
-          // If width >= height * 0.95 (square/landscape feedback export), fallback split at center
-          if (w >= h * 0.95) {
-            bestX = Math.floor(w / 2);
-          } else {
-            resolve([dataUrl]);
-            return;
-          }
+          resolve([dataUrl]);
+          return;
         }
 
         const cropHalf = (sx: number, sw: number): string => {

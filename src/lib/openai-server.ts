@@ -556,6 +556,7 @@ const GENDER_ADDRESSING_MAP: Record<string, string> = {
 };
 
 const VisualOcrItemSchema = z.object({
+  yPercent: z.number().min(0).max(100),
   alignmentInFrame: z.enum(["left", "right"]),
   bubbleBackground: z.enum(["white", "blue_or_colored", "media"]),
   kind: z.enum(["text", "image", "album"]),
@@ -598,12 +599,14 @@ async function extractMessagesFromSingleFrameImage(
   const systemPrompt = [
     "Bạn là công cụ OCR bóc tách TỪNG BONG BÓNG TIN NHẮN trong ĐÚNG 1 khung chat dọc (Zalo/Messenger).",
     "QUY TẮC TUYỆT ĐỐI BẮT BUỘC:",
-    "1. Đọc ĐẦY ĐỦ từ trên cùng xuống dưới cùng, KHÔNG được bỏ sót bất kỳ bong bóng, ảnh sản phẩm hay sticker nào (kể cả ảnh ở đầu khung hoặc sticker ở cuối khung).",
+    "1. Đọc ĐẦY ĐỦ từ trên cùng xuống dưới cùng theo đúng thứ tự thời gian (trên trước, dưới sau), KHÔNG được bỏ sót bất kỳ bong bóng, ảnh sản phẩm hay sticker nào.",
     "2. Mỗi bong bóng riêng biệt (kể cả các bong bóng gửi liên tiếp cùng một người, ảnh hoặc sticker) là 1 phần tử riêng trong mảng messages. KHÔNG gộp nhiều bong bóng khác nhau thành một.",
-    "3. Chép NGUYÊN VĂN 100% câu chữ, chính tả, dấu câu, viết tắt, teencode, emoji có trong bong bóng đó — TUYỆT ĐỐI KHÔNG tự ý viết lại, KHÔNG sửa từ, KHÔNG bịa thêm câu không có trong ảnh.",
-    "4. Quan sát HÌNH DÁNG TRỰC QUAN của từng bong bóng trước khi đọc chữ:",
-    '   - alignmentInFrame: nằm sát mép TRÁI của khung (thường có avatar tròn nhỏ ở bên trái) => "left"; nằm sát mép PHẢI của khung => "right".',
-    '   - bubbleBackground: nền TRẮNG / xám sáng => "white"; nền XANH NHẠT / XANH DƯƠNG / tím => "blue_or_colored"; nếu là ảnh hoặc sticker không nền chữ => "media".',
+    "3. Chép NGUYÊN VĂN 100% câu chữ, chính tả, dấu câu, viết tắt, teencode, emoji có trong bong bóng đó — TUYỆT ĐỐI KHÔNG tự ý viết lại, KHÔNG sửa từ, KHÔNG bịa thêm câu không có trong ảnh. Không chép tên nhân viên nhỏ dưới bong bóng (như 'huyền') hay chữ nút 'Trả lời' vào nội dung.",
+    "4. QUY TẮC TRÁI / PHẢI & THỨ TỰ DỌC BẮT BUỘC (KHÔNG ĐẢO NGƯỢC):",
+    "   - yPercent: ước lượng tọa độ dọc từ mép trên khung ảnh (0 là sát mép trên, 100 là sát mép dưới) của từng bong bóng — BẮT BUỘC liệt kê tuần tự từ y nhỏ nhất đến y lớn nhất (không gom hết bên trái trước rồi mới qua bên phải).",
+    '   - alignmentInFrame: bong bóng gắn sát lề BÊN TRÁI khung chat (thường có avatar hoặc nằm bên trái) => "left"; bong bóng căn sát lề BÊN PHẢI khung chat (dù màu xanh rất nhạt trên Zalo PC hay kéo rộng qua giữa ảnh) => "right".',
+    '   - TUYỆT ĐỐI chỉ nhìn vị trí căn lề TRÁI / PHẢI của bong bóng trong khung chat, KHÔNG đoán vai dựa vào câu chữ hay tên xưng hô bên trong.',
+    '   - bubbleBackground: nền trắng/xám sáng => "white"; nền xanh/tím/màu => "blue_or_colored"; ảnh hoặc sticker => "media".',
     "5. Nếu là ảnh sản phẩm hoặc sticker (không phải văn bản), đặt kind='image', assetId=null, ghi mô tả ngắn vào placeholderText (ví dụ: 'Ảnh sản phẩm', 'Sticker mặt cười') và text=''.",
     "6. timestampText ghi đúng giờ hiển thị ngay dưới bong bóng (ví dụ '14:24'); nếu bong bóng không có giờ riêng thì để ''.",
     "7. suggestedChatTitle lấy đúng tiêu đề ở thanh trên cùng của khung (nếu có).",
@@ -652,6 +655,7 @@ async function extractMessagesFromSingleFrameImage(
                 type: "object",
                 additionalProperties: false,
                 required: [
+                  "yPercent",
                   "alignmentInFrame",
                   "bubbleBackground",
                   "kind",
@@ -661,6 +665,7 @@ async function extractMessagesFromSingleFrameImage(
                   "reactions",
                 ],
                 properties: {
+                  yPercent: { type: "number" },
                   alignmentInFrame: { type: "string", enum: ["left", "right"] },
                   bubbleBackground: {
                     type: "string",
@@ -734,15 +739,12 @@ async function extractMessagesFromSingleFrameImage(
     suggestedCustomerName: validated.data.suggestedCustomerName,
     suggestedChatTitle: validated.data.suggestedChatTitle,
     startTime: validated.data.startTime,
-    messages: validated.data.messages.map((item) => {
+    messages: [...validated.data.messages]
+      .sort((a, b) => a.yPercent - b.yPercent)
+      .map((item) => {
+      // Auto rule: left side = customer, right side = shop
       const sender: "customer" | "shop" =
-        item.bubbleBackground === "white"
-          ? "customer"
-          : item.bubbleBackground === "blue_or_colored"
-            ? "shop"
-            : item.alignmentInFrame === "left"
-              ? "customer"
-              : "shop";
+        item.alignmentInFrame === "left" ? "customer" : "shop";
       return {
         sender,
         kind: item.kind,
