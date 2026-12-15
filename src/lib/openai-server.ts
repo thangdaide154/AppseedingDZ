@@ -528,17 +528,17 @@ const RawDialogueItemSchema = z.object({
     .array(
       z.object({
         emoji: z.string(),
-        count: z.number().int().min(1),
+        count: z.number().transform((n) => Math.max(1, Math.round(n))),
       })
     )
     .default([]),
 });
 
 const DialogueResponseSchema = z.object({
-  suggestedCustomerName: z.string().trim().min(1),
-  suggestedShopName: z.string().trim().min(1),
-  suggestedChatTitle: z.string().trim().min(1),
-  startTime: z.string().trim().min(1),
+  suggestedCustomerName: z.string().trim().default(""),
+  suggestedShopName: z.string().trim().default(""),
+  suggestedChatTitle: z.string().trim().default(""),
+  startTime: z.string().trim().default(""),
   messages: z.array(RawDialogueItemSchema).min(1),
 });
 
@@ -605,75 +605,88 @@ export async function generateDialogueFromOpenAI(params: {
 
   const hasEmojiReactionOption = params.realismOptions.includes("Thả cảm xúc");
 
-  const systemPrompt = [
-    "Bạn là người viết kịch bản hội thoại chat bán hàng tiếng Việt tự nhiên (phong cách tin nhắn Zalo giữa Khách và Shop).",
-    "QUY TẮC BẮT BUỘC:",
-    extractOnlyFromImage
-      ? "1. Đọc kỹ TỪNG BONG BÓNG TIN NHẮN trong ảnh seeding mẫu đính kèm từ trên xuống dưới (phân biệt tin Khách bên trái / Shop bên phải, giờ nhắn, cảm xúc và chỗ chèn ảnh nếu có), chuyển đầy đủ toàn bộ các lượt tin nhắn trong ảnh thành mảng messages (2 đến 30 tin)."
-      : `1. Trả về ĐÚNG ${params.messageCount} tin nhắn trong mảng messages (không nhiều hơn, không ít hơn).`,
-    hasReferenceImage && !extractOnlyFromImage
-      ? "1b. ẢNH MẪU THAM KHẢO: Có ảnh seeding mẫu đính kèm. BẮT BUỘC học theo văn phong, nhịp hỏi-đáp, độ dài câu và cấu trúc dẫn dắt của ảnh mẫu, nhưng chuyển sang đúng sản phẩm và thiết lập bên dưới."
-      : "",
-    "2. Viết tiếng Việt tự nhiên theo vai (Khách / Shop) và đúng cách xưng hô được cung cấp. Mỗi tin tập trung vào một ý ngắn gọn, cho phép một người gửi vài tin liên tiếp. Khách có thể hỏi thêm hoặc còn phân vân. Kết thúc phù hợp với dạng seeding đã chọn.",
-    formattedShopCall
-      ? `2b. QUY TẮC XƯNG HÔ VỚI SHOP (BẮT BUỘC TUÂN THỦ): Khách gọi người bán là "${formattedShopCall}". Mọi câu Khách chào mở đầu hoặc gọi/hỏi Shop đều PHẢI dùng đúng "${formattedShopCall}" (ví dụ: "Chào ${formattedShopCall}...", "${formattedShopCall} ơi...", "...sao hả ${formattedShopCall}?"). TUYỆT ĐỐI KHÔNG tự đổi thành "Chào em", "em ơi" hay "shop ơi" thay cho "${formattedShopCall}".`
-      : "",
-    "3. TRUNG THỰC DỮ KIỆN: Dùng đúng tên mẫu mã, số liệu và chính sách có trong thông tin sản phẩm. Nếu thiếu giá, thời hạn bảo hành hoặc thông số chi tiết, cho Shop hỏi lại hoặc hẹn kiểm tra/báo lại — TUYỆT ĐỐI KHÔNG tự đặt con số, không bịa trải nghiệm đã mua hay lời chứng thực giả.",
-    "4. Với sản phẩm sức khỏe, chỉ bám vào tính năng đã nhập, tuyệt đối không hứa hẹn chữa khỏi hoặc dựng kết quả điều trị.",
-    "5. CHÈN ẢNH: Khi phù hợp ngữ cảnh (hoặc khi dạng seeding yêu cầu cho xem ảnh/video thật), có thể dùng kind='image' (1 slot) hoặc kind='album' (2-3 slots). CHỈ được dùng assetId nằm trong danh sách ảnh khả dụng; nếu không có ảnh phù hợp, đặt assetId=null và ghi gợi ý cụ thể vào placeholderText (ví dụ: 'Chọn ảnh bảng điều khiển'). Nếu kind='text', để imageSlots là mảng rỗng [].",
-    "6. Thời gian timestampText định dạng HH:MM (ví dụ '16:10', '16:12') tăng hợp lý theo thứ tự hội thoại.",
-    hasEmojiReactionOption
-      ? "7. Vì người dùng chọn 'Thả cảm xúc', hãy thêm reactions (ví dụ [{emoji: '❤️', count: 1}]) cho 1-2 tin phù hợp; các tin khác để reactions: []."
-      : "7. Để reactions là mảng rỗng [] trừ khi cần thiết.",
-  ]
-    .filter(Boolean)
-    .join("\n");
+  const systemPrompt = extractOnlyFromImage
+    ? [
+        "Bạn là công cụ trích xuất (OCR) hội thoại từ ảnh chụp màn hình chat (Zalo/Messenger) sang dữ liệu JSON.",
+        "QUY TẮC TUYỆT ĐỐI BẮT BUỘC:",
+        "1. GIỮ NGUYÊN NGUYÊN VĂN 100% NỘI DUNG: Chép lại chính xác từng chữ, dấu câu, viết tắt, lỗi chính tả, teencode, emoji và con số có trong từng bong bóng chat của ảnh. TUYỆT ĐỐI KHÔNG sửa câu, KHÔNG viết lại, KHÔNG đổi cách xưng hô, KHÔNG dịch hay diễn giải lại, KHÔNG thêm bớt chữ.",
+        "2. PHÂN BIỆT VAI CHỈ DỰA VÀO VỊ TRÍ TRÁI / PHẢI TRONG ẢNH (TUYỆT ĐỐI KHÔNG ĐẢO NGƯỢC):",
+        '   - Bong bóng nằm BÊN TRÁI (sát lề trái, thường nền trắng/xám sáng hoặc có avatar tròn nhỏ ở mép trái) => BẮT BUỘC gán sender = "customer" (Khách).',
+        '   - Bong bóng nằm BÊN PHẢI (sát lề phải, thường nền xanh nhạt/xanh dương) => BẮT BUỘC gán sender = "shop" (Shop).',
+        '   KHÔNG được đoán vai dựa theo cách xưng hô bên trong tin nhắn — hễ ở BÊN TRÁI là "customer", hễ ở BÊN PHẢI là "shop".',
+        "3. Đọc đủ toàn bộ từng bong bóng từ trên xuống dưới (2 đến 30 tin). Nếu tin là ảnh/sticker minh họa thì kind='image' (hoặc 'album' nếu nhiều ảnh), assetId=null và ghi mô tả ngắn vào placeholderText; nếu là tin chữ thì kind='text' và imageSlots=[].",
+        "4. Ghi đúng giờ hiển thị dưới bong bóng vào timestampText (nếu bong bóng nằm cùng cụm và không hiện giờ riêng thì lấy giờ của cụm đó hoặc để chuỗi rỗng ''). Nếu có biểu tượng thả cảm xúc trên bong bóng thì ghi vào reactions, không có thì [].",
+        "5. suggestedChatTitle lấy đúng tên tiêu đề trên thanh header của ảnh (ví dụ 'Hà Hà'); nếu không rõ thì giữ ngắn gọn.",
+      ].join("\n")
+    : [
+        "Bạn là người viết kịch bản hội thoại chat bán hàng tiếng Việt tự nhiên (phong cách tin nhắn Zalo giữa Khách và Shop).",
+        "QUY TẮC BẮT BUỘC:",
+        `1. Trả về ĐÚNG ${params.messageCount} tin nhắn trong mảng messages (không nhiều hơn, không ít hơn).`,
+        hasReferenceImage
+          ? '1b. ẢNH MẪU THAM KHẢO: Có ảnh seeding mẫu đính kèm (bong bóng bên TRÁI = Khách, bên PHẢI = Shop). Hãy học theo văn phong, nhịp hỏi-đáp, độ dài câu và cấu trúc dẫn dắt của ảnh mẫu, nhưng viết cho đúng sản phẩm và thiết lập bên dưới.'
+          : "",
+        "2. Viết tiếng Việt tự nhiên theo vai (Khách / Shop) và đúng cách xưng hô được cung cấp. Mỗi tin tập trung vào một ý ngắn gọn, cho phép một người gửi vài tin liên tiếp. Khách có thể hỏi thêm hoặc còn phân vân. Kết thúc phù hợp với dạng seeding đã chọn.",
+        formattedShopCall
+          ? `2b. QUY TẮC XƯNG HÔ VỚI SHOP (BẮT BUỘC TUÂN THỦ): Khách gọi người bán là "${formattedShopCall}". Mọi câu Khách chào mở đầu hoặc gọi/hỏi Shop đều PHẢI dùng đúng "${formattedShopCall}" (ví dụ: "Chào ${formattedShopCall}...", "${formattedShopCall} ơi...", "...sao hả ${formattedShopCall}?"). TUYỆT ĐỐI KHÔNG tự đổi thành "Chào em", "em ơi" hay "shop ơi" thay cho "${formattedShopCall}".`
+          : "",
+        "3. TRUNG THỰC DỮ KIỆN: Dùng đúng tên mẫu mã, số liệu và chính sách có trong thông tin sản phẩm. Nếu thiếu giá, thời hạn bảo hành hoặc thông số chi tiết, cho Shop hỏi lại hoặc hẹn kiểm tra/báo lại — TUYỆT ĐỐI KHÔNG tự đặt con số, không bịa trải nghiệm đã mua hay lời chứng thực giả.",
+        "4. Với sản phẩm sức khỏe, chỉ bám vào tính năng đã nhập, tuyệt đối không hứa hẹn chữa khỏi hoặc dựng kết quả điều trị.",
+        "5. CHÈN ẢNH: Khi phù hợp ngữ cảnh (hoặc khi dạng seeding yêu cầu cho xem ảnh/video thật), có thể dùng kind='image' (1 slot) hoặc kind='album' (2-3 slots). CHỈ được dùng assetId nằm trong danh sách ảnh khả dụng; nếu không có ảnh phù hợp, đặt assetId=null và ghi gợi ý cụ thể vào placeholderText (ví dụ: 'Chọn ảnh bảng điều khiển'). Nếu kind='text', để imageSlots là mảng rỗng [].",
+        "6. Thời gian timestampText định dạng HH:MM (ví dụ '16:10', '16:12') tăng hợp lý theo thứ tự hội thoại.",
+        hasEmojiReactionOption
+          ? "7. Vì người dùng chọn 'Thả cảm xúc', hãy thêm reactions (ví dụ [{emoji: '❤️', count: 1}]) cho 1-2 tin phù hợp; các tin khác để reactions: []."
+          : "7. Để reactions là mảng rỗng [] trừ khi cần thiết.",
+      ]
+        .filter(Boolean)
+        .join("\n");
 
-  const userPrompt = [
-    "=== THÔNG TIN SẢN PHẨM ===",
-    productText,
-    "",
-    "=== DẠNG SEEDING MONG MUỐN ===",
-    params.seedingType,
-    params.desiredOutline?.trim()
-      ? `\n=== DÀN Ý MONG MUỐN & DỮ LIỆU BỔ SUNG (BẮT BUỘC BÁM SÁT) ===\n${params.desiredOutline.trim()}`
-      : "",
-    params.idea?.context?.trim()
-      ? `Ghi chú bổ sung: ${params.idea.context.trim()}`
-      : "",
-    "",
-    realismGuidelines
-      ? `=== TÙY CHỌN TĂNG SỰ CHÂN THẬT (ÁP DỤNG NGHIÊM TÚC) ===\n${realismGuidelines}`
-      : "",
-    params.customerName && params.customerName !== "Khách hàng"
-      ? `Tên khách hàng cần xưng hô trong hội thoại: ${params.customerName}`
-      : "",
-    params.chatTitle?.trim()
-      ? `Tiêu đề / bối cảnh hội thoại (có thể chứa tên hoặc tỉnh/thành của khách): ${params.chatTitle.trim()}`
-      : "",
-    params.customerGender
-      ? `Giới tính / cách gọi khách hàng: ${GENDER_ADDRESSING_MAP[params.customerGender] ?? GENDER_ADDRESSING_MAP.auto}`
-      : "",
-    formattedShopCall
-      ? `Tên gọi Shop BẮT BUỘC Khách dùng khi gọi Shop/nhân viên: "${formattedShopCall}" (ngay câu chào đầu tiên phải chào "${formattedShopCall}", KHÔNG chào "em" trừ khi Tên gọi Shop là "em").`
-      : "",
-    orderSample
-      ? `Dữ liệu đặt hàng mẫu CHÂN THẬT để Khách dùng khi chốt đơn (dùng đúng số điện thoại và địa chỉ thật này hoặc địa chỉ thật cùng khu vực): Địa chỉ "${orderSample.address}", SĐT "${orderSample.phone}".`
-      : "",
-    params.startTime ? `Giờ bắt đầu hội thoại: ${params.startTime}` : "",
-    "",
-    extractOnlyFromImage
-      ? "=== CHẾ ĐỘ ĐỌC ẢNH SEEDING MẪU ==="
-      : `=== SỐ TIN NHẮN YÊU CẦU: ${params.messageCount} ===`,
-    extractOnlyFromImage
-      ? "Trích xuất đầy đủ các tin nhắn Khách - Shop trong ảnh đính kèm (giữ nguyên tên sản phẩm/nội dung trong ảnh, chỉ điều chỉnh xưng hô/tùy chọn chân thật nếu người dùng có điền ở trên)."
-      : "",
-    "",
-    "=== DANH SÁCH ẢNH NGƯỜI DÙNG ĐÃ TẢI ===",
-    imagesSection,
-  ]
-    .filter(Boolean)
-    .join("\n");
+  const userPrompt = extractOnlyFromImage
+    ? [
+        "Trích xuất NGUYÊN VĂN toàn bộ hội thoại từ ảnh chụp màn hình đính kèm từ trên xuống dưới:",
+        '- Bong bóng BÊN TRÁI = sender: "customer"',
+        '- Bong bóng BÊN PHẢI = sender: "shop"',
+        "- Chép đúng y nguyên câu chữ trong ảnh, không thay đổi hay diễn đạt lại bất kỳ chữ nào.",
+      ].join("\n")
+    : [
+        "=== THÔNG TIN SẢN PHẨM ===",
+        productText,
+        "",
+        "=== DẠNG SEEDING MONG MUỐN ===",
+        params.seedingType,
+        params.desiredOutline?.trim()
+          ? `\n=== DÀN Ý MONG MUỐN & DỮ LIỆU BỔ SUNG (BẮT BUỘC BÁM SÁT) ===\n${params.desiredOutline.trim()}`
+          : "",
+        params.idea?.context?.trim()
+          ? `Ghi chú bổ sung: ${params.idea.context.trim()}`
+          : "",
+        "",
+        realismGuidelines
+          ? `=== TÙY CHỌN TĂNG SỰ CHÂN THẬT (ÁP DỤNG NGHIÊM TÚC) ===\n${realismGuidelines}`
+          : "",
+        params.customerName && params.customerName !== "Khách hàng"
+          ? `Tên khách hàng cần xưng hô trong hội thoại: ${params.customerName}`
+          : "",
+        params.chatTitle?.trim()
+          ? `Tiêu đề / bối cảnh hội thoại (có thể chứa tên hoặc tỉnh/thành của khách): ${params.chatTitle.trim()}`
+          : "",
+        params.customerGender
+          ? `Giới tính / cách gọi khách hàng: ${GENDER_ADDRESSING_MAP[params.customerGender] ?? GENDER_ADDRESSING_MAP.auto}`
+          : "",
+        formattedShopCall
+          ? `Tên gọi Shop BẮT BUỘC Khách dùng khi gọi Shop/nhân viên: "${formattedShopCall}" (ngay câu chào đầu tiên phải chào "${formattedShopCall}", KHÔNG chào "em" trừ khi Tên gọi Shop là "em").`
+          : "",
+        orderSample
+          ? `Dữ liệu đặt hàng mẫu CHÂN THẬT để Khách dùng khi chốt đơn (dùng đúng số điện thoại và địa chỉ thật này hoặc địa chỉ thật cùng khu vực): Địa chỉ "${orderSample.address}", SĐT "${orderSample.phone}".`
+          : "",
+        params.startTime ? `Giờ bắt đầu hội thoại: ${params.startTime}` : "",
+        "",
+        `=== SỐ TIN NHẮN YÊU CẦU: ${params.messageCount} ===`,
+        "",
+        "=== DANH SÁCH ẢNH NGƯỜI DÙNG ĐÃ TẢI ===",
+        imagesSection,
+      ]
+        .filter(Boolean)
+        .join("\n");
 
   const userMessageContent: OpenAI.Chat.Completions.ChatCompletionUserMessageParam["content"] =
     params.referenceImageDataUrl
@@ -691,7 +704,7 @@ export async function generateDialogueFromOpenAI(params: {
 
   const completion = await client.chat.completions.create({
     model,
-    temperature: extractOnlyFromImage ? 0.3 : 0.75,
+    temperature: extractOnlyFromImage ? 0 : 0.75,
     messages: [
       { role: "system", content: systemPrompt },
       { role: "user", content: userMessageContent },
@@ -876,7 +889,7 @@ export async function generateDialogueFromOpenAI(params: {
         : item.text.trim(),
       images: cleanSlots,
       timestampText: item.timestampText.trim() || data.startTime,
-      showTime: true,
+      showTime: extractOnlyFromImage ? item.timestampText.trim().length > 0 : true,
       reactions: (item.reactions ?? []).map((r) => ({
         id: createId("react"),
         emoji: r.emoji.trim() || "❤️",

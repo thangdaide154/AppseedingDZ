@@ -49,6 +49,7 @@ export const CUSTOMER_GENDER_OPTIONS = [
 ] as const;
 
 export const DEFAULT_FONT_FAMILY = "Be Vietnam Pro";
+export const DEFAULT_FONT_SIZE = 30;
 
 export const BUILTIN_FONT_OPTIONS = [
   { value: "Be Vietnam Pro", label: "Be Vietnam Pro (Mặc định)" },
@@ -185,11 +186,11 @@ export function createEmptyDraft(name = "Bản nháp mới"): DraftDocument {
     },
     messages: [],
     presentation: {
-      chatBgColor: "#E5ECF4",
-      headerColor: "#0E8CE4",
+      chatBgColor: "#E2E9F1",
+      headerColor: "#139BFE",
       customerBubbleColor: "#FFFFFF",
-      shopBubbleColor: "#D6F0FF",
-      fontSize: 22,
+      shopBubbleColor: "#D5F0FF",
+      fontSize: DEFAULT_FONT_SIZE,
       fontFamily: DEFAULT_FONT_FAMILY,
       showAvatar: true,
       showTimestamp: true,

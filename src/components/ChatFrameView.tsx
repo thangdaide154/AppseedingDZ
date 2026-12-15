@@ -186,10 +186,10 @@ function ChatChunkRow({
               backgroundColor: bubbleColor,
               color: textColor,
               padding: `${metrics.bubblePaddingY}px ${metrics.bubblePaddingX}px`,
-              borderRadius: "22px",
+              borderRadius: `${metrics.bubbleRadius}px`,
               fontSize: `${metrics.effectiveFontSize}px`,
               lineHeight: metrics.lineHeight,
-              boxShadow: "0 1px 2px rgba(15, 23, 42, 0.08)",
+              boxShadow: "0 1px 2px rgba(15, 23, 42, 0.05)",
               border: "1px solid rgba(15, 23, 42, 0.06)",
               whiteSpace: "pre-wrap",
               wordBreak: "break-word",
@@ -519,24 +519,25 @@ function ChatSingleFrame({
             flex: 1,
           }}
         >
-          {/* Custom Back Icon */}
+          {/* Zalo Back Arrow Icon */}
           <svg
             width={iconSize}
             height={iconSize}
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="2.3"
+            strokeWidth="2.1"
             strokeLinecap="round"
             strokeLinejoin="round"
             style={{ flexShrink: 0 }}
           >
-            <path d="M15 18l-6-6 6-6" />
+            <line x1="19" y1="12" x2="5" y2="12" />
+            <polyline points="12 19 5 12 12 5" />
           </svg>
           <div
             style={{
               fontSize: `${metrics.headerTitleFontSize}px`,
-              fontWeight: 700,
+              fontWeight: 600,
               whiteSpace: "nowrap",
               overflow: "hidden",
               textOverflow: "ellipsis",
@@ -562,7 +563,7 @@ function ChatSingleFrame({
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="2"
+            strokeWidth="1.85"
             strokeLinecap="round"
             strokeLinejoin="round"
           >
@@ -575,26 +576,29 @@ function ChatSingleFrame({
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="2"
+            strokeWidth="1.85"
             strokeLinecap="round"
             strokeLinejoin="round"
           >
             <rect x="2" y="6" width="14" height="12" rx="2.5" />
             <path d="M16 10l6-3v10l-6-3z" />
           </svg>
-          {/* Custom Menu Icon */}
+          {/* Zalo Bullet-List Menu Icon */}
           <svg
             width={iconSize}
             height={iconSize}
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="2.1"
+            strokeWidth="1.95"
             strokeLinecap="round"
           >
-            <line x1="4" y1="7" x2="20" y2="7" />
-            <line x1="4" y1="12" x2="20" y2="12" />
-            <line x1="4" y1="17" x2="20" y2="17" />
+            <circle cx="5" cy="7" r="1.2" fill="currentColor" stroke="none" />
+            <line x1="9.5" y1="7" x2="20" y2="7" />
+            <circle cx="5" cy="12" r="1.2" fill="currentColor" stroke="none" />
+            <line x1="9.5" y1="12" x2="20" y2="12" />
+            <circle cx="5" cy="17" r="1.2" fill="currentColor" stroke="none" />
+            <line x1="9.5" y1="17" x2="20" y2="17" />
           </svg>
         </div>
       </div>
@@ -647,19 +651,21 @@ function ChatSingleFrame({
             gap: `${metrics.headerGap}px`,
           }}
         >
-          {/* Smiley SVG */}
+          {/* Zalo Rounded-Square Sticker Smiley SVG */}
           <svg
-            width={Math.round(iconSize * 1.05)}
-            height={Math.round(iconSize * 1.05)}
+            width={Math.round(iconSize * 1.04)}
+            height={Math.round(iconSize * 1.04)}
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="1.9"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
           >
-            <circle cx="12" cy="12" r="9.5" />
-            <circle cx="9" cy="10" r="1" fill="currentColor" />
-            <circle cx="15" cy="10" r="1" fill="currentColor" />
-            <path d="M8.5 14.5a4.5 4.5 0 0 0 7 0" strokeLinecap="round" />
+            <rect x="3.5" y="3.5" width="17" height="17" rx="5" />
+            <circle cx="9.2" cy="10" r="1" fill="currentColor" stroke="none" />
+            <circle cx="14.8" cy="10" r="1" fill="currentColor" stroke="none" />
+            <path d="M8.8 14.2c.9 1.3 2 1.9 3.2 1.9s2.3-.6 3.2-1.9" />
           </svg>
           <span
             style={{
@@ -678,16 +684,18 @@ function ChatSingleFrame({
             gap: `${metrics.headerActionsGap}px`,
           }}
         >
-          {/* Dots icon */}
+          {/* Zalo Outlined 3-Dots Icon */}
           <svg
             width={iconSize}
             height={iconSize}
             viewBox="0 0 24 24"
-            fill="currentColor"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
           >
-            <circle cx="5" cy="12" r="1.8" />
-            <circle cx="12" cy="12" r="1.8" />
-            <circle cx="19" cy="12" r="1.8" />
+            <circle cx="5.5" cy="12" r="1.9" />
+            <circle cx="12" cy="12" r="1.9" />
+            <circle cx="18.5" cy="12" r="1.9" />
           </svg>
           {/* Mic icon */}
           <svg
@@ -696,13 +704,14 @@ function ChatSingleFrame({
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="1.9"
+            strokeWidth="1.8"
             strokeLinecap="round"
             strokeLinejoin="round"
           >
-            <rect x="9" y="3" width="6" height="11" rx="3" />
-            <path d="M5 11a7 7 0 0 0 14 0" />
-            <line x1="12" y1="18" x2="12" y2="21" />
+            <rect x="9" y="3" width="6" height="10.5" rx="3" />
+            <path d="M5.5 11.2a6.5 6.5 0 0 0 13 0" />
+            <line x1="12" y1="17.7" x2="12" y2="21" />
+            <line x1="9" y1="21" x2="15" y2="21" />
           </svg>
           {/* Image gallery icon */}
           <svg
@@ -711,7 +720,7 @@ function ChatSingleFrame({
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="1.9"
+            strokeWidth="1.8"
             strokeLinecap="round"
             strokeLinejoin="round"
           >

@@ -703,15 +703,15 @@ async function main() {
       composerPx: composerSpan ? parseFloat(getComputedStyle(composerSpan).fontSize) : 0,
     };
   };
-  const metricsAt22 = await offscreenCanvas0.evaluate(readFrameMetrics);
-  await page.locator("#font-size-range").fill("30");
+  const metricsAtDefault = await offscreenCanvas0.evaluate(readFrameMetrics);
+  await page.locator("#font-size-range").fill("40");
   await page.locator("#font-size-range").dispatchEvent("change");
-  const metricsAt30 = await offscreenCanvas0.evaluate(readFrameMetrics);
+  const metricsAt40 = await offscreenCanvas0.evaluate(readFrameMetrics);
   assert.ok(
-    metricsAt30.iconW > metricsAt22.iconW &&
-      metricsAt30.titlePx > metricsAt22.titlePx &&
-      metricsAt30.composerPx > metricsAt22.composerPx,
-    `Font size slider must scale header title, icons, and composer: ${JSON.stringify({ metricsAt22, metricsAt30 })}`
+    metricsAt40.iconW > metricsAtDefault.iconW &&
+      metricsAt40.titlePx > metricsAtDefault.titlePx &&
+      metricsAt40.composerPx > metricsAtDefault.composerPx,
+    `Font size slider must scale header title, icons, and composer: ${JSON.stringify({ metricsAtDefault, metricsAt40 })}`
   );
 
   await page.selectOption("#font-family-select", "iOS (SF Pro / SF UI)");

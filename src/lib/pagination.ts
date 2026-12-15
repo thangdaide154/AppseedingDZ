@@ -128,7 +128,7 @@ function createDomMeasurer(
     if (chunk.kind === "text") {
       const bubble = document.createElement("div");
       bubble.style.padding = `${metrics.bubblePaddingY}px ${metrics.bubblePaddingX}px`;
-      bubble.style.borderRadius = "22px";
+      bubble.style.borderRadius = `${metrics.bubbleRadius}px`;
       bubble.style.fontSize = `${metrics.effectiveFontSize}px`;
       bubble.style.lineHeight = `${metrics.lineHeight}`;
       bubble.style.whiteSpace = "pre-wrap";

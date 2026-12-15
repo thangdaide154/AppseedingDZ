@@ -243,7 +243,7 @@ export function PresentationAndExportPanel({
               id="font-size-range"
               type="range"
               min={16}
-              max={30}
+              max={40}
               value={presentation.fontSize}
               onChange={(e) =>
                 onUpdatePresentation({ fontSize: Number(e.target.value) })
