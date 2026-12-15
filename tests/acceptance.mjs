@@ -686,6 +686,59 @@ async function main() {
     `Preview clipped horizontally: ${JSON.stringify(previewBounds)}`
   );
 
+  // Verify font size scales title, icons, and composer; and font family + custom font upload work
+  const readFrameMetrics = (el) => {
+    const frame = el.firstElementChild;
+    const svg = frame?.querySelector("svg");
+    const divs = Array.from(frame?.querySelectorAll("div, span") || []);
+    const headerTitle = divs.find(
+      (d) => d.textContent === "Anh Minh Sửa" && d.children.length === 0
+    );
+    const composerSpan = divs.find(
+      (d) => d.textContent === "Tin nhắn" && d.children.length === 0
+    );
+    return {
+      iconW: Number(svg?.getAttribute("width") || 0),
+      titlePx: headerTitle ? parseFloat(getComputedStyle(headerTitle).fontSize) : 0,
+      composerPx: composerSpan ? parseFloat(getComputedStyle(composerSpan).fontSize) : 0,
+    };
+  };
+  const metricsAt22 = await offscreenCanvas0.evaluate(readFrameMetrics);
+  await page.locator("#font-size-range").fill("30");
+  await page.locator("#font-size-range").dispatchEvent("change");
+  const metricsAt30 = await offscreenCanvas0.evaluate(readFrameMetrics);
+  assert.ok(
+    metricsAt30.iconW > metricsAt22.iconW &&
+      metricsAt30.titlePx > metricsAt22.titlePx &&
+      metricsAt30.composerPx > metricsAt22.composerPx,
+    `Font size slider must scale header title, icons, and composer: ${JSON.stringify({ metricsAt22, metricsAt30 })}`
+  );
+
+  await page.selectOption("#font-family-select", "Montserrat");
+  const selectedFontCss = await offscreenCanvas0.evaluate((el) => {
+    return el.firstElementChild?.style.fontFamily || "";
+  });
+  assert.ok(selectedFontCss.includes("Montserrat"), `Expected Montserrat in ${selectedFontCss}`);
+
+  const woffSrc = path.join(
+    process.cwd(),
+    "node_modules",
+    "@fontsource",
+    "roboto",
+    "files",
+    "roboto-vietnamese-400-normal.woff2"
+  );
+  if (fs.existsSync(woffSrc)) {
+    const customWoffPath = path.join(ARTIFACT_OUT_DIR, "MyCustomBrand.woff2");
+    fs.copyFileSync(woffSrc, customWoffPath);
+    await page.setInputFiles("#custom-font-upload-input", customWoffPath);
+    await page.waitForFunction(() => {
+      const style = document.getElementById("dz-custom-fonts-style");
+      return Boolean(style && style.textContent?.includes("MyCustomBrand"));
+    });
+    assert.equal(await page.inputValue("#font-family-select"), "MyCustomBrand");
+  }
+
   // Switch to Single vertical mode (1080 x 1920)
   await page.click('button:has-text("Một khung dọc")');
   const [dlSingle] = await Promise.all([

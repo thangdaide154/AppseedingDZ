@@ -19,6 +19,7 @@ import {
 import type {
   ChatMessage,
   ConversationSettings,
+  CustomFont,
   DraftDocument,
   MediaAsset,
   MessageKind,
@@ -31,17 +32,22 @@ import {
   createEmptyImageSlot,
   createEmptyMessage,
   createId,
+  DEFAULT_FONT_FAMILY,
   REALISM_OPTIONS,
   recalculateTimestamps,
   SEEDING_TYPES,
 } from "@/lib/defaults";
 import {
+  deleteCustomFontFromDb,
   deleteDraftFromDb,
   getActiveDraftId,
   loadAllAssets,
+  loadAllCustomFonts,
   loadAllDrafts,
   readFileAsMediaAsset,
+  readFontFileAsCustomFont,
   saveAsset,
+  saveCustomFont,
   saveDraft,
   setActiveDraftId,
 } from "@/lib/storage";
@@ -69,6 +75,8 @@ export function SeedingStudioApp() {
     createEmptyDraft("Bản nháp 1")
   );
   const [assets, setAssets] = useState<MediaAsset[]>([]);
+  const [customFonts, setCustomFonts] = useState<CustomFont[]>([]);
+  const [fontRevision, setFontRevision] = useState(0);
 
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved">(
     "saved"
@@ -118,7 +126,51 @@ export function SeedingStudioApp() {
     activeDraft.messages,
     activeDraft.presentation,
     assetsMap,
+    fontRevision,
   ]);
+
+  // Register custom fonts in <style> + FontFace API so Preview, Pagination & PNG Export render identically
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const styleId = "dz-custom-fonts-style";
+    let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement("style");
+      styleEl.id = styleId;
+      document.head.appendChild(styleEl);
+    }
+
+    styleEl.textContent = customFonts
+      .map((f) => {
+        const safeName = f.name.replace(/["'\\]/g, "");
+        return `@font-face { font-family: "${safeName}"; src: url("${f.dataUrl}"); font-display: swap; }`;
+      })
+      .join("\n");
+
+    let cancelled = false;
+    if (typeof FontFace !== "undefined" && document.fonts) {
+      Promise.all(
+        customFonts.map(async (f) => {
+          try {
+            const safeName = f.name.replace(/["'\\]/g, "");
+            const face = new FontFace(safeName, `url("${f.dataUrl}")`);
+            const loaded = await face.load();
+            document.fonts.add(loaded);
+          } catch {
+            // Ignore malformed font binary
+          }
+        })
+      ).then(() => {
+        if (!cancelled) {
+          setFontRevision((v) => v + 1);
+        }
+      });
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [customFonts]);
 
   // Initial load from IndexedDB + AI status
   useEffect(() => {
@@ -126,13 +178,18 @@ export function SeedingStudioApp() {
 
     async function init() {
       try {
-        const [loadedDrafts, loadedAssets, savedActiveId] = await Promise.all(
-          [loadAllDrafts(), loadAllAssets(), getActiveDraftId()]
-        );
+        const [loadedDrafts, loadedAssets, loadedFonts, savedActiveId] =
+          await Promise.all([
+            loadAllDrafts(),
+            loadAllAssets(),
+            loadAllCustomFonts().catch(() => [] as CustomFont[]),
+            getActiveDraftId(),
+          ]);
 
         if (!active) return;
 
         setAssets(loadedAssets);
+        setCustomFonts(loadedFonts);
 
         if (loadedDrafts.length > 0) {
           const validTypes = new Set<string>(SEEDING_TYPES);
@@ -153,6 +210,7 @@ export function SeedingStudioApp() {
             },
             presentation: {
               ...d.presentation,
+              fontFamily: d.presentation?.fontFamily || DEFAULT_FONT_FAMILY,
               chatBgColor: "#E5ECF4",
               headerColor: "#0E8CE4",
               customerBubbleColor: "#FFFFFF",
@@ -533,6 +591,46 @@ export function SeedingStudioApp() {
       );
     } catch {
       // Ignore corrupt image file
+    }
+  };
+
+  const handleUploadCustomFont = async (file: File, targetFontName?: string) => {
+    try {
+      const parsed = await readFontFileAsCustomFont(file, targetFontName);
+      const existing = customFonts.find(
+        (f) => f.name.toLowerCase() === parsed.name.toLowerCase()
+      );
+      const nextFont: CustomFont = existing
+        ? {
+            ...existing,
+            fileName: parsed.fileName,
+            dataUrl: parsed.dataUrl,
+            createdAt: Date.now(),
+          }
+        : {
+            id: createId("font"),
+            name: parsed.name,
+            fileName: parsed.fileName,
+            dataUrl: parsed.dataUrl,
+            createdAt: Date.now(),
+          };
+      await saveCustomFont(nextFont);
+      setCustomFonts((prev) => {
+        const filtered = prev.filter((f) => f.id !== nextFont.id);
+        return [...filtered, nextFont];
+      });
+      handleUpdatePresentation({ fontFamily: nextFont.name });
+    } catch {
+      // Ignore unreadable font file
+    }
+  };
+
+  const handleDeleteCustomFont = async (fontId: string) => {
+    const target = customFonts.find((f) => f.id === fontId);
+    await deleteCustomFontFromDb(fontId).catch(() => {});
+    setCustomFonts((prev) => prev.filter((f) => f.id !== fontId));
+    if (target && activeDraft.presentation.fontFamily === target.name) {
+      handleUpdatePresentation({ fontFamily: DEFAULT_FONT_FAMILY });
     }
   };
 
@@ -955,8 +1053,11 @@ export function SeedingStudioApp() {
               draft={activeDraft}
               pages={pages}
               assetsMap={assetsMap}
+              customFonts={customFonts}
               exportRefs={exportRefs}
               onUpdatePresentation={handleUpdatePresentation}
+              onUploadCustomFont={handleUploadCustomFont}
+              onDeleteCustomFont={handleDeleteCustomFont}
             />
           </div>
 

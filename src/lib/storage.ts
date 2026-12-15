@@ -1,11 +1,12 @@
-import type { DraftDocument, MediaAsset } from "@/types/seeding";
+import type { CustomFont, DraftDocument, MediaAsset } from "@/types/seeding";
 import { createId } from "@/lib/defaults";
 
 const DB_NAME = "seeding_chat_studio_db";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_DRAFTS = "drafts";
 const STORE_ASSETS = "assets";
 const STORE_META = "meta";
+const STORE_FONTS = "fonts";
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -26,6 +27,9 @@ function openDatabase(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_META)) {
         db.createObjectStore(STORE_META, { keyPath: "key" });
+      }
+      if (!db.objectStoreNames.contains(STORE_FONTS)) {
+        db.createObjectStore(STORE_FONTS, { keyPath: "id" });
       }
     };
 
@@ -97,6 +101,55 @@ export async function saveAsset(asset: MediaAsset): Promise<void> {
 
 export async function deleteAssetFromDb(id: string): Promise<void> {
   await runTx(STORE_ASSETS, "readwrite", (store) => store.delete(id));
+}
+
+export async function loadAllCustomFonts(): Promise<CustomFont[]> {
+  const fonts = await runTx<CustomFont[]>(STORE_FONTS, "readonly", (store) =>
+    store.getAll()
+  );
+  return [...fonts].sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export async function saveCustomFont(font: CustomFont): Promise<void> {
+  await runTx(STORE_FONTS, "readwrite", (store) => store.put(font));
+}
+
+export async function deleteCustomFontFromDb(id: string): Promise<void> {
+  await runTx(STORE_FONTS, "readwrite", (store) => store.delete(id));
+}
+
+function getFontMimeType(fileName: string, rawType: string): string {
+  const lower = fileName.toLowerCase();
+  if (lower.endsWith(".woff2")) return "font/woff2";
+  if (lower.endsWith(".woff")) return "font/woff";
+  if (lower.endsWith(".otf")) return "font/otf";
+  if (lower.endsWith(".ttf")) return "font/ttf";
+  return rawType || "font/ttf";
+}
+
+export async function readFontFileAsCustomFont(
+  file: File,
+  preferredName?: string
+): Promise<{ name: string; fileName: string; dataUrl: string }> {
+  const rawDataUrl = await readFileAsDataUrl(file);
+  const mime = getFontMimeType(file.name, file.type);
+  const base64Idx = rawDataUrl.indexOf(";base64,");
+  const dataUrl =
+    base64Idx !== -1
+      ? `data:${mime}${rawDataUrl.slice(base64Idx)}`
+      : rawDataUrl;
+
+  const derivedName = file.name
+    .replace(/\.[^.]+$/, "")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return {
+    name: (preferredName ?? derivedName).trim() || "Custom Font",
+    fileName: file.name,
+    dataUrl,
+  };
 }
 
 function readFileAsDataUrl(file: File): Promise<string> {

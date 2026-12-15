@@ -2,13 +2,20 @@ import type { ExportMode } from "@/types/seeding";
 
 export interface FrameMetrics {
   mode: ExportMode;
+  fontScale: number;
   pageWidth: number;
   pageHeight: number;
   frameWidth: number;
   frameHeight: number;
   dividerWidth: number;
   headerHeight: number;
+  headerPaddingX: number;
+  headerGap: number;
+  headerActionsGap: number;
+  headerTitleFontSize: number;
   composerHeight: number;
+  composerFontSize: number;
+  iconSize: number;
   bodyHeight: number;
   bodyPaddingX: number;
   bodyPaddingTop: number;
@@ -30,11 +37,12 @@ export function getFrameMetrics(
   mode: ExportMode,
   baseFontSize: number
 ): FrameMetrics {
-  const headerHeight = 128;
-  const composerHeight = 114;
+  const fontScale = baseFontSize / 22;
+  const headerHeight = Math.round(128 * fontScale);
+  const composerHeight = Math.round(114 * fontScale);
   const bodyHeight = 1920 - headerHeight - composerHeight;
-  const bodyPaddingTop = 28;
-  const bodyPaddingBottom = 28;
+  const bodyPaddingTop = Math.round(28 * fontScale);
+  const bodyPaddingBottom = Math.round(28 * fontScale);
 
   const isDouble = mode === "double";
   const dividerWidth = isDouble ? 4 : 0;
@@ -43,27 +51,34 @@ export function getFrameMetrics(
 
   return {
     mode,
+    fontScale,
     pageWidth,
     pageHeight: 1920,
     frameWidth,
     frameHeight: 1920,
     dividerWidth,
     headerHeight,
+    headerPaddingX: Math.round(26 * fontScale),
+    headerGap: Math.round(18 * fontScale),
+    headerActionsGap: Math.round(24 * fontScale),
+    headerTitleFontSize: Math.round(34 * fontScale),
     composerHeight,
+    composerFontSize: Math.round(29 * fontScale),
+    iconSize: Math.round(39 * fontScale),
     bodyHeight,
-    bodyPaddingX: 28,
+    bodyPaddingX: Math.round(28 * fontScale),
     bodyPaddingTop,
     bodyPaddingBottom,
     availableContentHeight: bodyHeight - bodyPaddingTop - bodyPaddingBottom,
-    avatarSize: 70,
-    avatarGap: 16,
+    avatarSize: Math.round(70 * fontScale),
+    avatarGap: Math.round(16 * fontScale),
     effectiveFontSize: Math.round(baseFontSize * 1.38),
     lineHeight: 1.4,
     bubbleMaxWidthPercent: 74,
-    bubblePaddingX: 24,
-    bubblePaddingY: 16,
-    sameSenderGap: 10,
-    turnGap: 22,
-    reactionHeightReserve: 26,
+    bubblePaddingX: Math.round(24 * fontScale),
+    bubblePaddingY: Math.round(16 * fontScale),
+    sameSenderGap: Math.round(10 * fontScale),
+    turnGap: Math.round(22 * fontScale),
+    reactionHeightReserve: Math.round(26 * fontScale),
   };
 }

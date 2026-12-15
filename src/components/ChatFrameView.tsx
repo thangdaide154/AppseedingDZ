@@ -11,7 +11,7 @@ import type {
 } from "@/types/seeding";
 import { getFrameMetrics, type FrameMetrics } from "@/lib/frame-metrics";
 import { getImageSlotSize, getVisibleReactions } from "@/lib/pagination";
-import { getInitials } from "@/lib/defaults";
+import { buildFontFamilyCss, getInitials } from "@/lib/defaults";
 
 function getContrastTextColor(hexColor: string): string {
   const hex = hexColor.replace("#", "").trim();
@@ -478,8 +478,8 @@ function ChatSingleFrame({
     conversation.customerName ||
     "Khách hàng";
 
-  // Icon tăng 120% so với cỡ chuẩn 32px -> 39px (smiley 41px)
-  const iconSize = 39;
+  const iconSize = metrics.iconSize;
+  const headerFontFamily = buildFontFamilyCss(presentation.fontFamily);
 
   return (
     <div
@@ -491,7 +491,7 @@ function ChatSingleFrame({
         backgroundColor: presentation.chatBgColor,
         overflow: "hidden",
         position: "relative",
-        fontFamily: "'Be Vietnam Pro', system-ui, -apple-system, sans-serif",
+        fontFamily: headerFontFamily,
         boxSizing: "border-box",
       }}
     >
@@ -504,7 +504,7 @@ function ChatSingleFrame({
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          padding: "0 26px",
+          padding: `0 ${metrics.headerPaddingX}px`,
           flexShrink: 0,
           boxShadow: "0 2px 6px rgba(15, 23, 42, 0.12)",
           boxSizing: "border-box",
@@ -514,7 +514,7 @@ function ChatSingleFrame({
           style={{
             display: "flex",
             alignItems: "center",
-            gap: "18px",
+            gap: `${metrics.headerGap}px`,
             minWidth: 0,
             flex: 1,
           }}
@@ -535,7 +535,7 @@ function ChatSingleFrame({
           </svg>
           <div
             style={{
-              fontSize: "34px",
+              fontSize: `${metrics.headerTitleFontSize}px`,
               fontWeight: 700,
               whiteSpace: "nowrap",
               overflow: "hidden",
@@ -550,7 +550,7 @@ function ChatSingleFrame({
           style={{
             display: "flex",
             alignItems: "center",
-            gap: "24px",
+            gap: `${metrics.headerActionsGap}px`,
             flexShrink: 0,
             marginLeft: "12px",
           }}
@@ -634,7 +634,7 @@ function ChatSingleFrame({
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          padding: "0 26px",
+          padding: `0 ${metrics.headerPaddingX}px`,
           color: "#64748B",
           flexShrink: 0,
           boxSizing: "border-box",
@@ -644,13 +644,13 @@ function ChatSingleFrame({
           style={{
             display: "flex",
             alignItems: "center",
-            gap: "18px",
+            gap: `${metrics.headerGap}px`,
           }}
         >
           {/* Smiley SVG */}
           <svg
-            width={iconSize + 2}
-            height={iconSize + 2}
+            width={Math.round(iconSize * 1.05)}
+            height={Math.round(iconSize * 1.05)}
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -663,7 +663,7 @@ function ChatSingleFrame({
           </svg>
           <span
             style={{
-              fontSize: "29px",
+              fontSize: `${metrics.composerFontSize}px`,
               color: "#94A3B8",
             }}
           >
@@ -675,7 +675,7 @@ function ChatSingleFrame({
           style={{
             display: "flex",
             alignItems: "center",
-            gap: "24px",
+            gap: `${metrics.headerActionsGap}px`,
           }}
         >
           {/* Dots icon */}

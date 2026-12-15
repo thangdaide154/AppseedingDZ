@@ -9,6 +9,7 @@ import type {
   ReactionItem,
 } from "@/types/seeding";
 import { getFrameMetrics, type FrameMetrics } from "@/lib/frame-metrics";
+import { buildFontFamilyCss } from "@/lib/defaults";
 
 export function getVisibleReactions(reactions: ReactionItem[]): ReactionItem[] {
   return reactions.filter((r) => r.visible && r.count > 0 && r.emoji.trim().length > 0);
@@ -84,7 +85,7 @@ function createDomMeasurer(
   host.style.visibility = "hidden";
   host.style.pointerEvents = "none";
   host.style.zIndex = "-1";
-  host.style.fontFamily = "'Be Vietnam Pro', system-ui, -apple-system, sans-serif";
+  host.style.fontFamily = buildFontFamilyCss(presentation.fontFamily);
   document.body.appendChild(host);
 
   const measureChunk = (chunk: DisplayChunk, topGap: number): number => {

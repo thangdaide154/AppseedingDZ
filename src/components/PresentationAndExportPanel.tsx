@@ -6,14 +6,19 @@ import {
   Download,
   FileImage,
   Loader2,
+  Trash2,
+  Type,
+  Upload,
 } from "lucide-react";
 import type {
+  CustomFont,
   DraftDocument,
   ExportPageLayout,
   ExportValidationIssue,
   MediaAsset,
   PresentationSettings,
 } from "@/types/seeding";
+import { BUILTIN_FONT_OPTIONS, DEFAULT_FONT_FAMILY } from "@/lib/defaults";
 import { getFrameMetrics } from "@/lib/frame-metrics";
 import {
   renderPageElementToPng,
@@ -26,16 +31,22 @@ interface PresentationAndExportPanelProps {
   draft: DraftDocument;
   pages: ExportPageLayout[];
   assetsMap: Map<string, MediaAsset>;
+  customFonts: CustomFont[];
   exportRefs: React.MutableRefObject<Record<number, HTMLDivElement | null>>;
   onUpdatePresentation: (patch: Partial<PresentationSettings>) => void;
+  onUploadCustomFont: (file: File, targetFontName?: string) => Promise<void>;
+  onDeleteCustomFont: (fontId: string) => Promise<void>;
 }
 
 export function PresentationAndExportPanel({
   draft,
   pages,
   assetsMap,
+  customFonts,
   exportRefs,
   onUpdatePresentation,
+  onUploadCustomFont,
+  onDeleteCustomFont,
 }: PresentationAndExportPanelProps) {
   const [isExporting, setIsExporting] = useState(false);
   const [exportIssues, setExportIssues] = useState<ExportValidationIssue[]>([]);
@@ -218,26 +229,111 @@ export function PresentationAndExportPanel({
         </div>
       </div>
 
-      {/* Font size */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-3">
-        <div className="flex items-center gap-3">
-          <label
-            htmlFor="font-size-range"
-            className="text-xs font-semibold text-slate-700"
-          >
-            Cỡ chữ ({presentation.fontSize}px)
-          </label>
-          <input
-            id="font-size-range"
-            type="range"
-            min={16}
-            max={30}
-            value={presentation.fontSize}
-            onChange={(e) =>
-              onUpdatePresentation({ fontSize: Number(e.target.value) })
-            }
-            className="w-36 accent-sky-600"
-          />
+      {/* Font size & Font family */}
+      <div className="space-y-3 border-t border-slate-100 pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <label
+              htmlFor="font-size-range"
+              className="text-xs font-semibold text-slate-700"
+            >
+              Cỡ chữ toàn ảnh ({presentation.fontSize}px)
+            </label>
+            <input
+              id="font-size-range"
+              type="range"
+              min={16}
+              max={30}
+              value={presentation.fontSize}
+              onChange={(e) =>
+                onUpdatePresentation({ fontSize: Number(e.target.value) })
+              }
+              className="w-36 accent-sky-600"
+            />
+          </div>
+          <span className="text-[11px] text-slate-500">
+            Thay đổi cả nội dung, tiêu đề và icon trên ảnh
+          </span>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <label
+              htmlFor="font-family-select"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700"
+            >
+              <Type className="h-3.5 w-3.5 text-sky-600" />
+              Font chữ:
+            </label>
+            <select
+              id="font-family-select"
+              aria-label="Chọn font chữ"
+              value={presentation.fontFamily || DEFAULT_FONT_FAMILY}
+              onChange={(e) =>
+                onUpdatePresentation({ fontFamily: e.target.value })
+              }
+              className="min-w-[200px] flex-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 outline-none focus:border-sky-500"
+            >
+              <optgroup label="Font có sẵn (hỗ trợ tiếng Việt)">
+                {BUILTIN_FONT_OPTIONS.map((f) => (
+                  <option key={f.value} value={f.value}>
+                    {f.label}
+                  </option>
+                ))}
+              </optgroup>
+              {customFonts.length > 0 && (
+                <optgroup label="Font người dùng tải lên">
+                  {customFonts.map((f) => (
+                    <option key={f.id} value={f.name}>
+                      {f.name} ({f.fileName})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100">
+              <Upload className="h-3.5 w-3.5" />
+              {customFonts.some((f) => f.name === presentation.fontFamily)
+                ? "Cập nhật font"
+                : "Tải font lên"}
+              <input
+                id="custom-font-upload-input"
+                type="file"
+                accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) {
+                    const activeCustom = customFonts.find(
+                      (f) => f.name === presentation.fontFamily
+                    );
+                    void onUploadCustomFont(file, activeCustom?.name);
+                  }
+                  e.target.value = "";
+                }}
+              />
+            </label>
+
+            {(() => {
+              const activeCustom = customFonts.find(
+                (f) => f.name === presentation.fontFamily
+              );
+              if (!activeCustom) return null;
+              return (
+                <button
+                  type="button"
+                  onClick={() => void onDeleteCustomFont(activeCustom.id)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Xóa font
+                </button>
+              );
+            })()}
+          </div>
+          <p className="text-[11px] text-slate-500">
+            Chọn font có sẵn hoặc tải lên / cập nhật tệp <code className="rounded bg-slate-100 px-1">.ttf, .otf, .woff, .woff2</code> (tự lưu trên trình duyệt của bạn).
+          </p>
         </div>
       </div>
 

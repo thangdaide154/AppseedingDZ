@@ -48,6 +48,29 @@ export const CUSTOMER_GENDER_OPTIONS = [
   { value: "bac", label: "Bác (lớn tuổi)" },
 ] as const;
 
+export const DEFAULT_FONT_FAMILY = "Be Vietnam Pro";
+
+export const BUILTIN_FONT_OPTIONS = [
+  { value: "Be Vietnam Pro", label: "Be Vietnam Pro (Mặc định)" },
+  { value: "Roboto", label: "Roboto" },
+  { value: "Open Sans", label: "Open Sans" },
+  { value: "Montserrat", label: "Montserrat" },
+  { value: "Inter", label: "Inter" },
+  { value: "Nunito", label: "Nunito" },
+  { value: "Arial", label: "Arial (Hệ thống)" },
+  { value: "Times New Roman", label: "Times New Roman (Có chân)" },
+  { value: "Tahoma", label: "Tahoma (Hệ thống)" },
+] as const;
+
+export function buildFontFamilyCss(fontFamily?: string): string {
+  const clean = (fontFamily ?? "").trim() || DEFAULT_FONT_FAMILY;
+  const escaped = clean.replace(/["'\\]/g, "");
+  if (clean === "Times New Roman") {
+    return `'Times New Roman', Georgia, serif`;
+  }
+  return `'${escaped}', 'Be Vietnam Pro', system-ui, -apple-system, sans-serif`;
+}
+
 export function createId(prefix = "id"): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return `${prefix}_${crypto.randomUUID().slice(0, 12)}`;
@@ -148,6 +171,7 @@ export function createEmptyDraft(name = "Bản nháp mới"): DraftDocument {
       customerBubbleColor: "#FFFFFF",
       shopBubbleColor: "#D6F0FF",
       fontSize: 22,
+      fontFamily: DEFAULT_FONT_FAMILY,
       showAvatar: true,
       showTimestamp: true,
       exportMode: "double",

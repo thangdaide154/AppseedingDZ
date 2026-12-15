@@ -69,6 +69,7 @@ export interface PresentationSettings {
   customerBubbleColor: string;
   shopBubbleColor: string;
   fontSize: number;
+  fontFamily: string;
   showAvatar: boolean;
   showTimestamp: boolean;
   exportMode: ExportMode;
@@ -107,6 +108,14 @@ export interface DraftDocument {
   hasManualEdits: boolean;
   createdAt: number;
   updatedAt: number;
+}
+
+export interface CustomFont {
+  id: string;
+  name: string;
+  fileName: string;
+  dataUrl: string;
+  createdAt: number;
 }
 
 export interface AvailableImageSummary {
