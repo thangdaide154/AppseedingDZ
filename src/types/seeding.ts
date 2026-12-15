@@ -93,6 +93,7 @@ export interface DraftDocument {
   product: ProductInfo;
   seedingType: string;
   desiredOutline: string;
+  referenceImageDataUrl?: string;
   realismOptions: string[];
   ideas: SeedingIdea[];
   selectedIdeaId: string | null;

@@ -147,3 +147,41 @@ export async function readFileAsMediaAsset(
     createdAt: Date.now(),
   };
 }
+
+export async function readCompressedImageDataUrl(
+  file: File,
+  maxSide = 1600
+): Promise<string> {
+  const dataUrl = await readFileAsDataUrl(file);
+  const { width, height } = await getImageDimensions(dataUrl);
+  if (typeof document === "undefined") return dataUrl;
+
+  const scale =
+    Math.max(width, height) > maxSide ? maxSide / Math.max(width, height) : 1;
+  const targetW = Math.max(1, Math.round(width * scale));
+  const targetH = Math.max(1, Math.round(height * scale));
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, targetW, targetH);
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        resolve(canvas.toDataURL("image/jpeg", 0.88));
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}

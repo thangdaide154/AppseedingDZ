@@ -388,6 +388,7 @@ export function SeedingStudioApp() {
           product: sourceDraft.product,
           seedingType: sourceDraft.seedingType,
           desiredOutline: sourceDraft.desiredOutline,
+          referenceImageDataUrl: sourceDraft.referenceImageDataUrl,
           realismOptions: sourceDraft.realismOptions,
           customerName: sourceDraft.conversation.customerName,
           customerGender: sourceDraft.conversation.customerGender,
@@ -905,6 +906,12 @@ export function SeedingStudioApp() {
                       commitDraftUpdate((prev) => ({
                         ...prev,
                         desiredOutline,
+                      }))
+                    }
+                    onUpdateReferenceImage={(referenceImageDataUrl) =>
+                      commitDraftUpdate((prev) => ({
+                        ...prev,
+                        referenceImageDataUrl,
                       }))
                     }
                     onToggleRealismOption={handleToggleRealismOption}

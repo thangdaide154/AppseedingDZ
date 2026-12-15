@@ -803,20 +803,36 @@ export function EditorTablePanel({
                       </button>
                     </div>
 
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100">
-                      <input
-                        type="checkbox"
-                        checked={msg.pageBreakAfter}
-                        onChange={(e) =>
-                          onUpdateMessage(msg.id, {
-                            pageBreakAfter: e.target.checked,
-                          })
-                        }
-                        className="h-3.5 w-3.5 rounded accent-indigo-600"
-                      />
-                      <Scissors className="h-3 w-3 text-indigo-600" />
-                      Ngắt khung sau tin này
-                    </label>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onAddMessage("customer", index + 1)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:border-slate-300 hover:bg-slate-100"
+                      >
+                        <Plus className="h-3 w-3" /> Tin khách
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onAddMessage("shop", index + 1)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2 py-1 text-[11px] font-semibold text-sky-700 hover:border-sky-300 hover:bg-sky-100"
+                      >
+                        <Plus className="h-3 w-3" /> Tin shop
+                      </button>
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100">
+                        <input
+                          type="checkbox"
+                          checked={msg.pageBreakAfter}
+                          onChange={(e) =>
+                            onUpdateMessage(msg.id, {
+                              pageBreakAfter: e.target.checked,
+                            })
+                          }
+                          className="h-3.5 w-3.5 rounded accent-indigo-600"
+                        />
+                        <Scissors className="h-3 w-3 text-indigo-600" />
+                        Ngắt khung sau tin này
+                      </label>
+                    </div>
                   </div>
                 </div>
               );

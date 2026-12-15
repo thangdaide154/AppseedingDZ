@@ -8,7 +8,7 @@ import type {
   ProductInfo,
   SeedingIdea,
 } from "@/types/seeding";
-import { createId } from "@/lib/defaults";
+import { createId, hasProductRequirements } from "@/lib/defaults";
 
 dns.setDefaultResultOrder("ipv4first");
 
@@ -556,6 +556,7 @@ export async function generateDialogueFromOpenAI(params: {
   product: ProductInfo;
   seedingType: string;
   desiredOutline?: string;
+  referenceImageDataUrl?: string;
   realismOptions: string[];
   customerName?: string;
   customerGender?: string;
@@ -570,7 +571,13 @@ export async function generateDialogueFromOpenAI(params: {
   messages: ChatMessage[];
 }> {
   const { client, model } = getOpenAiClient();
-  const productText = await enrichProductContextWithPublicLinks(params.product);
+  const hasReferenceImage = Boolean(params.referenceImageDataUrl);
+  const hasProductInfo = hasProductRequirements(params.product);
+  const extractOnlyFromImage =
+    hasReferenceImage && !hasProductInfo && !params.desiredOutline?.trim();
+  const productText = extractOnlyFromImage
+    ? "Người dùng cung cấp ảnh seeding mẫu (không nhập sản phẩm mới) -> Hãy trích xuất và tái tạo đầy đủ toàn bộ bộ hội thoại từ ảnh mẫu vào bảng biên tập."
+    : await enrichProductContextWithPublicLinks(params.product);
   const availableIdSet = new Set(params.availableImages.map((img) => img.id));
   const formattedShopCall = normalizeShopCallName(params.shopCallName);
   const hasOrderOption = params.realismOptions.includes(
@@ -601,7 +608,12 @@ export async function generateDialogueFromOpenAI(params: {
   const systemPrompt = [
     "Bạn là người viết kịch bản hội thoại chat bán hàng tiếng Việt tự nhiên (phong cách tin nhắn Zalo giữa Khách và Shop).",
     "QUY TẮC BẮT BUỘC:",
-    `1. Trả về ĐÚNG ${params.messageCount} tin nhắn trong mảng messages (không nhiều hơn, không ít hơn).`,
+    extractOnlyFromImage
+      ? "1. Đọc kỹ TỪNG BONG BÓNG TIN NHẮN trong ảnh seeding mẫu đính kèm từ trên xuống dưới (phân biệt tin Khách bên trái / Shop bên phải, giờ nhắn, cảm xúc và chỗ chèn ảnh nếu có), chuyển đầy đủ toàn bộ các lượt tin nhắn trong ảnh thành mảng messages (2 đến 30 tin)."
+      : `1. Trả về ĐÚNG ${params.messageCount} tin nhắn trong mảng messages (không nhiều hơn, không ít hơn).`,
+    hasReferenceImage && !extractOnlyFromImage
+      ? "1b. ẢNH MẪU THAM KHẢO: Có ảnh seeding mẫu đính kèm. BẮT BUỘC học theo văn phong, nhịp hỏi-đáp, độ dài câu và cấu trúc dẫn dắt của ảnh mẫu, nhưng chuyển sang đúng sản phẩm và thiết lập bên dưới."
+      : "",
     "2. Viết tiếng Việt tự nhiên theo vai (Khách / Shop) và đúng cách xưng hô được cung cấp. Mỗi tin tập trung vào một ý ngắn gọn, cho phép một người gửi vài tin liên tiếp. Khách có thể hỏi thêm hoặc còn phân vân. Kết thúc phù hợp với dạng seeding đã chọn.",
     formattedShopCall
       ? `2b. QUY TẮC XƯNG HÔ VỚI SHOP (BẮT BUỘC TUÂN THỦ): Khách gọi người bán là "${formattedShopCall}". Mọi câu Khách chào mở đầu hoặc gọi/hỏi Shop đều PHẢI dùng đúng "${formattedShopCall}" (ví dụ: "Chào ${formattedShopCall}...", "${formattedShopCall} ơi...", "...sao hả ${formattedShopCall}?"). TUYỆT ĐỐI KHÔNG tự đổi thành "Chào em", "em ơi" hay "shop ơi" thay cho "${formattedShopCall}".`
@@ -613,7 +625,9 @@ export async function generateDialogueFromOpenAI(params: {
     hasEmojiReactionOption
       ? "7. Vì người dùng chọn 'Thả cảm xúc', hãy thêm reactions (ví dụ [{emoji: '❤️', count: 1}]) cho 1-2 tin phù hợp; các tin khác để reactions: []."
       : "7. Để reactions là mảng rỗng [] trừ khi cần thiết.",
-  ].join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   const userPrompt = [
     "=== THÔNG TIN SẢN PHẨM ===",
@@ -648,7 +662,12 @@ export async function generateDialogueFromOpenAI(params: {
       : "",
     params.startTime ? `Giờ bắt đầu hội thoại: ${params.startTime}` : "",
     "",
-    `=== SỐ TIN NHẮN YÊU CẦU: ${params.messageCount} ===`,
+    extractOnlyFromImage
+      ? "=== CHẾ ĐỘ ĐỌC ẢNH SEEDING MẪU ==="
+      : `=== SỐ TIN NHẮN YÊU CẦU: ${params.messageCount} ===`,
+    extractOnlyFromImage
+      ? "Trích xuất đầy đủ các tin nhắn Khách - Shop trong ảnh đính kèm (giữ nguyên tên sản phẩm/nội dung trong ảnh, chỉ điều chỉnh xưng hô/tùy chọn chân thật nếu người dùng có điền ở trên)."
+      : "",
     "",
     "=== DANH SÁCH ẢNH NGƯỜI DÙNG ĐÃ TẢI ===",
     imagesSection,
@@ -656,12 +675,26 @@ export async function generateDialogueFromOpenAI(params: {
     .filter(Boolean)
     .join("\n");
 
+  const userMessageContent: OpenAI.Chat.Completions.ChatCompletionUserMessageParam["content"] =
+    params.referenceImageDataUrl
+      ? [
+          { type: "text", text: userPrompt },
+          {
+            type: "image_url",
+            image_url: {
+              url: params.referenceImageDataUrl,
+              detail: "high",
+            },
+          },
+        ]
+      : userPrompt;
+
   const completion = await client.chat.completions.create({
     model,
-    temperature: 0.75,
+    temperature: extractOnlyFromImage ? 0.3 : 0.75,
     messages: [
       { role: "system", content: systemPrompt },
-      { role: "user", content: userPrompt },
+      { role: "user", content: userMessageContent },
     ],
     response_format: {
       type: "json_schema",
@@ -765,6 +798,7 @@ export async function generateDialogueFromOpenAI(params: {
     );
   }
   if (
+    !extractOnlyFromImage &&
     data.messages.length < params.messageCount &&
     params.messageCount - data.messages.length > 4
   ) {
@@ -775,8 +809,10 @@ export async function generateDialogueFromOpenAI(params: {
     );
   }
 
-  let rawMessages = data.messages.slice(0, params.messageCount);
-  while (rawMessages.length < params.messageCount) {
+  let rawMessages = extractOnlyFromImage
+    ? data.messages.slice(0, 30)
+    : data.messages.slice(0, params.messageCount);
+  while (!extractOnlyFromImage && rawMessages.length < params.messageCount) {
     const prev = rawMessages[rawMessages.length - 1];
     const nextSender: "customer" | "shop" =
       prev?.sender === "customer" ? "shop" : "customer";

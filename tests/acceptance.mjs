@@ -235,6 +235,17 @@ async function main() {
   assert.equal(await page.locator('text="Hiện avatar"').count(), 0);
   assert.equal(await page.locator('text="Hiện giờ"').count(), 0);
 
+  // Verify uploading a sample seeding image alone enables AI LÀM NỐT
+  const refImgPath = path.join(ARTIFACT_OUT_DIR, "ref-sample.png");
+  fs.writeFileSync(refImgPath, createSolidPng(120, 200, [60, 130, 210, 255]));
+  await page.setInputFiles("#reference-image-input", refImgPath);
+  await page.waitForSelector('text="Đã nhận ảnh seeding mẫu"');
+  assert.equal(
+    await page.locator('button:has-text("AI LÀM NỐT")').isDisabled(),
+    false,
+    "Uploading a sample seeding image alone must enable AI LÀM NỐT"
+  );
+
   // Verify pasting a link alone enables AI LÀM NỐT
   await page.fill("#product-info-input", "https://example.com/may-hut-chan-khong-bjob");
   assert.equal(
@@ -312,6 +323,11 @@ async function main() {
     capturedDialoguePayload?.desiredOutline,
     "Khách hỏi lực hút rồi chốt đơn giao về Cầu Giấy"
   );
+  assert.ok(
+    typeof capturedDialoguePayload?.referenceImageDataUrl === "string" &&
+      capturedDialoguePayload.referenceImageDataUrl.startsWith("data:image/"),
+    "Must send referenceImageDataUrl when sample image is uploaded"
+  );
   assert.equal(
     capturedDialoguePayload?.product?.freeformDescription,
     "Máy hút chân không BJOB, có chế độ Khô/Ẩm, có dao cắt trượt"
@@ -331,6 +347,21 @@ async function main() {
   const rowCountCa1 = await page.locator('[data-testid^="message-row-"]').count();
   assert.equal(rowCountCa1, 6, "Table must have 6 generated rows");
   assert.equal(await page.inputValue("#customer-name-input"), "Chị Thảo");
+
+  // Verify quick '+ Tin khách' and '+ Tin shop' buttons next to 'Ngắt khung sau tin này'
+  await page.waitForSelector('[data-testid="message-row-0"] button:has-text("Tin shop")');
+  await page
+    .locator('[data-testid="message-row-0"] button:has-text("Tin khách")')
+    .click();
+  assert.equal(
+    await page.locator('[data-testid^="message-row-"]').count(),
+    7,
+    "Clicking + Tin khách inside a card must insert a message right below"
+  );
+  await page
+    .locator('[data-testid="message-row-1"] button[title="Xóa dòng"]')
+    .click();
+  assert.equal(await page.locator('[data-testid^="message-row-"]').count(), 6);
   console.log("  -> Ca 1 PASSED");
 
   // ================= CA 2: Sửa dữ liệu AI & Xuất ngay không rời ô nhập =================
@@ -341,7 +372,7 @@ async function main() {
     .locator('[data-testid="message-row-0"]')
     .boundingBox();
   await page
-    .locator('[data-testid="message-row-0"] button:has-text("Shop")')
+    .locator('[data-testid="message-row-0"] button:text-is("Shop")')
     .click();
   const row0AfterBox = await page
     .locator('[data-testid="message-row-0"]')

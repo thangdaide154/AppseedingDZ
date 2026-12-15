@@ -4,10 +4,13 @@ import React from "react";
 import {
   AlertCircle,
   Check,
+  ImagePlus,
   Loader2,
   RefreshCw,
   Sparkles,
+  Trash2,
 } from "lucide-react";
+import { readCompressedImageDataUrl } from "@/lib/storage";
 import type {
   ConversationSettings,
   CustomerGender,
@@ -33,6 +36,7 @@ interface ProductAndIdeasPanelProps {
   onUpdateProduct: (patch: Partial<ProductInfo>) => void;
   onUpdateSeedingType: (seedingType: string) => void;
   onUpdateDesiredOutline: (desiredOutline: string) => void;
+  onUpdateReferenceImage: (referenceImageDataUrl?: string) => void;
   onToggleRealismOption: (option: string) => void;
   onUpdateDraftName: (name: string) => void;
   onUpdateConversation: (patch: Partial<ConversationSettings>) => void;
@@ -51,6 +55,7 @@ export function ProductAndIdeasPanel({
   onUpdateProduct,
   onUpdateSeedingType,
   onUpdateDesiredOutline,
+  onUpdateReferenceImage,
   onToggleRealismOption,
   onUpdateDraftName,
   onUpdateConversation,
@@ -59,8 +64,20 @@ export function ProductAndIdeasPanel({
   onGenerateDialogue,
 }: ProductAndIdeasPanelProps) {
   const { product, conversation } = draft;
+  const hasReferenceImage = Boolean(draft.referenceImageDataUrl);
   const canGenerateDialogue =
-    hasProductRequirements(product) && draft.seedingType.trim().length > 0;
+    (hasProductRequirements(product) && draft.seedingType.trim().length > 0) ||
+    hasReferenceImage;
+
+  const handleReferenceFile = async (file: File) => {
+    if (!file.type.startsWith("image/")) return;
+    try {
+      const dataUrl = await readCompressedImageDataUrl(file, 1600);
+      onUpdateReferenceImage(dataUrl);
+    } catch {
+      // Ignore corrupt image file
+    }
+  };
 
   const [messageCountInput, setMessageCountInput] = React.useState(
     String(draft.messageCount)
@@ -162,6 +179,81 @@ export function ProductAndIdeasPanel({
             placeholder="Nhập dàn ý, tình huống cụ thể, chi tiết bổ sung hoặc điểm nhấn bạn muốn AI bám theo trong hội thoại seeding..."
             className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
           />
+        </div>
+
+        {/* Ảnh seeding mẫu từ mạng */}
+        <div
+          data-testid="reference-image-box"
+          onPaste={(e) => {
+            const items = e.clipboardData?.items;
+            if (!items) return;
+            for (const item of items) {
+              if (item.type.startsWith("image/")) {
+                const file = item.getAsFile();
+                if (file) {
+                  e.preventDefault();
+                  void handleReferenceFile(file);
+                  break;
+                }
+              }
+            }
+          }}
+          className="rounded-xl border border-dashed border-slate-300 bg-slate-50/80 p-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="block text-xs font-bold text-slate-800">
+                Ảnh seeding mẫu từ mạng (tùy chọn)
+              </span>
+              <p className="text-[11px] text-slate-500">
+                Tải ảnh hoặc bấm vào khung rồi dán (<code className="rounded bg-slate-200 px-1">Ctrl+V</code>): AI tự tách bộ hội thoại từ ảnh vào bảng biên tập (nếu có nhập thêm sản phẩm ở ô 1, AI sẽ học văn phong ảnh mẫu viết sang sản phẩm của bạn).
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50">
+                <ImagePlus className="h-3.5 w-3.5" />
+                {hasReferenceImage ? "Đổi ảnh mẫu" : "Tải ảnh mẫu"}
+                <input
+                  id="reference-image-input"
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void handleReferenceFile(f);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+              {hasReferenceImage && (
+                <button
+                  type="button"
+                  onClick={() => onUpdateReferenceImage(undefined)}
+                  className="inline-flex items-center gap-1 rounded-xl bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-600 ring-1 ring-rose-200 hover:bg-rose-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Bỏ ảnh
+                </button>
+              )}
+            </div>
+          </div>
+
+          {draft.referenceImageDataUrl && (
+            <div className="mt-2.5 flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-2">
+              <img
+                src={draft.referenceImageDataUrl}
+                alt="Ảnh seeding mẫu"
+                className="h-20 w-20 shrink-0 rounded-lg border border-slate-200 object-cover"
+              />
+              <div className="text-xs text-slate-600">
+                <p className="font-semibold text-slate-800">
+                  Đã nhận ảnh seeding mẫu
+                </p>
+                <p className="mt-0.5 text-[11px]">
+                  Bấm <strong>AI LÀM NỐT</strong> để AI đọc ảnh và tự động đổ bộ hội thoại vào bảng biên tập.
+                </p>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* 3. Tùy chọn tăng sự chân thật */}
