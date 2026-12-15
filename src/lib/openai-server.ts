@@ -586,6 +586,106 @@ const VisualOcrResponseSchema = z.object({
   messages: z.array(VisualOcrItemSchema),
 });
 
+function parseFrameTimeInfo(raw: string): {
+  minutes: number | null;
+  dateKey: string | null;
+} {
+  const timeMatch = /\b(\d{1,2}):(\d{2})\b/.exec(raw);
+  const minutes = timeMatch
+    ? Math.min(23, Number(timeMatch[1])) * 60 + Math.min(59, Number(timeMatch[2]))
+    : null;
+  const dateMatch = /\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/.exec(raw);
+  const dateKey = dateMatch
+    ? `${(dateMatch[3] || "").padStart(4, "20")}-${dateMatch[2].padStart(2, "0")}-${dateMatch[1].padStart(2, "0")}`
+    : null;
+  return { minutes, dateKey };
+}
+
+function mergeFrameMessagesChronologically(
+  items: Array<z.infer<typeof VisualOcrItemSchema>>
+): Array<z.infer<typeof VisualOcrItemSchema>> {
+  if (items.length <= 1) return items;
+
+  const byY = items
+    .map((item, idx) => ({ item, idx }))
+    .sort((a, b) => a.item.yPercent - b.item.yPercent || a.idx - b.idx)
+    .map((entry) => entry.item);
+
+  // Fill effective timestamp within contiguous same-side groups so grouped bubbles without a clock stay together
+  const effectiveTimes: string[] = byY.map((m) => m.timestampText.trim());
+  for (let i = byY.length - 1; i >= 0; i--) {
+    if (!effectiveTimes[i] && i + 1 < byY.length && byY[i + 1].alignmentInFrame === byY[i].alignmentInFrame) {
+      effectiveTimes[i] = effectiveTimes[i + 1];
+    }
+  }
+  for (let i = 0; i < byY.length; i++) {
+    if (!effectiveTimes[i] && i > 0 && byY[i - 1].alignmentInFrame === byY[i].alignmentInFrame) {
+      effectiveTimes[i] = effectiveTimes[i - 1];
+    }
+  }
+
+  type TaggedEntry = {
+    item: z.infer<typeof VisualOcrItemSchema>;
+    dayIndex: number;
+    minutes: number;
+    seq: number;
+  };
+
+  const buildStream = (side: "left" | "right"): TaggedEntry[] | null => {
+    const entries: TaggedEntry[] = [];
+    let dayIndex = 0;
+    let prevMins: number | null = null;
+    let prevDateKey: string | null = null;
+
+    for (let i = 0; i < byY.length; i++) {
+      const item = byY[i];
+      if (item.alignmentInFrame !== side) continue;
+      const { minutes, dateKey } = parseFrameTimeInfo(effectiveTimes[i]);
+      if (minutes === null) return null;
+
+      if (dateKey && prevDateKey && dateKey !== prevDateKey) {
+        dayIndex++;
+      } else if (prevMins !== null && minutes + 60 < prevMins) {
+        dayIndex++;
+      }
+      prevMins = minutes;
+      if (dateKey) prevDateKey = dateKey;
+      entries.push({ item, dayIndex, minutes, seq: i });
+    }
+    return entries;
+  };
+
+  const leftStream = buildStream("left");
+  const rightStream = buildStream("right");
+  if (!leftStream || !rightStream || leftStream.length === 0 || rightStream.length === 0) {
+    return byY;
+  }
+
+  const merged: Array<z.infer<typeof VisualOcrItemSchema>> = [];
+  let li = 0;
+  let ri = 0;
+  while (li < leftStream.length && ri < rightStream.length) {
+    const l = leftStream[li];
+    const r = rightStream[ri];
+    const cmp =
+      l.dayIndex !== r.dayIndex
+        ? l.dayIndex - r.dayIndex
+        : l.minutes !== r.minutes
+          ? l.minutes - r.minutes
+          : l.seq - r.seq;
+    if (cmp <= 0) {
+      merged.push(l.item);
+      li++;
+    } else {
+      merged.push(r.item);
+      ri++;
+    }
+  }
+  while (li < leftStream.length) merged.push(leftStream[li++].item);
+  while (ri < rightStream.length) merged.push(rightStream[ri++].item);
+  return merged;
+}
+
 async function extractMessagesFromSingleFrameImage(
   client: OpenAI,
   model: string,
@@ -608,7 +708,7 @@ async function extractMessagesFromSingleFrameImage(
     '   - TUYỆT ĐỐI chỉ nhìn vị trí căn lề TRÁI / PHẢI của bong bóng trong khung chat, KHÔNG đoán vai dựa vào câu chữ hay tên xưng hô bên trong.',
     '   - bubbleBackground: nền trắng/xám sáng => "white"; nền xanh/tím/màu => "blue_or_colored"; ảnh hoặc sticker => "media".',
     "5. Nếu là ảnh sản phẩm hoặc sticker (không phải văn bản), đặt kind='image', assetId=null, ghi mô tả ngắn vào placeholderText (ví dụ: 'Ảnh sản phẩm', 'Sticker mặt cười') và text=''.",
-    "6. timestampText ghi đúng giờ hiển thị ngay dưới bong bóng (ví dụ '14:24'); nếu bong bóng không có giờ riêng thì để ''.",
+    "6. timestampText CHỈ ghi giờ ngắn dạng HH:MM hiển thị ngay dưới bong bóng (ví dụ '08:24', '09:06'); nếu bong bóng không hiện giờ thì để '' (tuyệt đối không xuất định dạng ISO như 2023-...T00:00:00Z).",
     "7. suggestedChatTitle lấy đúng tiêu đề ở thanh trên cùng của khung (nếu có).",
   ].join("\n");
 
@@ -735,25 +835,28 @@ async function extractMessagesFromSingleFrameImage(
     );
   }
 
+  const sanitizeExtractedTime = (rawTime: string): string =>
+    /^\d{4}-\d{2}-\d{2}T/i.test(rawTime.trim()) ? "" : rawTime.trim();
+
   return {
     suggestedCustomerName: validated.data.suggestedCustomerName,
     suggestedChatTitle: validated.data.suggestedChatTitle,
-    startTime: validated.data.startTime,
-    messages: [...validated.data.messages]
-      .sort((a, b) => a.yPercent - b.yPercent)
-      .map((item) => {
-      // Auto rule: left side = customer, right side = shop
-      const sender: "customer" | "shop" =
-        item.alignmentInFrame === "left" ? "customer" : "shop";
-      return {
-        sender,
-        kind: item.kind,
-        text: item.text,
-        timestampText: item.timestampText,
-        imageSlots: item.imageSlots,
-        reactions: item.reactions,
-      };
-    }),
+    startTime: sanitizeExtractedTime(validated.data.startTime),
+    messages: mergeFrameMessagesChronologically(validated.data.messages).map(
+      (item) => {
+        // Auto rule: left side = customer, right side = shop
+        const sender: "customer" | "shop" =
+          item.alignmentInFrame === "left" ? "customer" : "shop";
+        return {
+          sender,
+          kind: item.kind,
+          text: item.text,
+          timestampText: sanitizeExtractedTime(item.timestampText),
+          imageSlots: item.imageSlots,
+          reactions: item.reactions,
+        };
+      }
+    ),
   };
 }
 
