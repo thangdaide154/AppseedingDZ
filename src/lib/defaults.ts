@@ -48,15 +48,15 @@ export const CUSTOMER_GENDER_OPTIONS = [
   { value: "bac", label: "Bác (lớn tuổi)" },
 ] as const;
 
-export const DEFAULT_FONT_FAMILY = "Be Vietnam Pro";
-export const DEFAULT_FONT_SIZE = 30;
+export const DEFAULT_FONT_FAMILY = "iOS (SF Pro / SF UI)";
+export const DEFAULT_FONT_SIZE = 32;
 
 export const BUILTIN_FONT_OPTIONS = [
-  { value: "Be Vietnam Pro", label: "Be Vietnam Pro (Mặc định)" },
   {
     value: "iOS (SF Pro / SF UI)",
     label: "iOS — SF Pro Text, SF Pro Display, SF UI Text, SF UI Display",
   },
+  { value: "Be Vietnam Pro", label: "Be Vietnam Pro" },
   { value: "SF Pro Text", label: "iOS — SF Pro Text" },
   { value: "SF Pro Display", label: "iOS — SF Pro Display" },
   { value: "SF UI Text", label: "iOS — SF UI Text" },
