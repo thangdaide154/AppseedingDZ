@@ -51,6 +51,7 @@ import {
   saveCustomFont,
   saveDraft,
   setActiveDraftId,
+  splitTwoColumnChatImageIfDetected,
 } from "@/lib/storage";
 import { ProductAndIdeasPanel } from "@/components/ProductAndIdeasPanel";
 import { EditorTablePanel } from "@/components/EditorTablePanel";
@@ -441,6 +442,11 @@ export function SeedingStudioApp() {
     }));
 
     try {
+      const referenceImageSlices = sourceDraft.referenceImageDataUrl
+        ? await splitTwoColumnChatImageIfDetected(
+            sourceDraft.referenceImageDataUrl
+          )
+        : undefined;
       const res = await fetch("/api/ai/dialogue", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -449,6 +455,7 @@ export function SeedingStudioApp() {
           seedingType: sourceDraft.seedingType,
           desiredOutline: sourceDraft.desiredOutline,
           referenceImageDataUrl: sourceDraft.referenceImageDataUrl,
+          referenceImageSlices,
           realismOptions: sourceDraft.realismOptions,
           customerName: sourceDraft.conversation.customerName,
           customerGender: sourceDraft.conversation.customerGender,

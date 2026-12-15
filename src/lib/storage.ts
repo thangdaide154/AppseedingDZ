@@ -203,7 +203,7 @@ export async function readFileAsMediaAsset(
 
 export async function readCompressedImageDataUrl(
   file: File,
-  maxSide = 1600
+  maxSide = 2400
 ): Promise<string> {
   const dataUrl = await readFileAsDataUrl(file);
   const { width, height } = await getImageDimensions(dataUrl);
@@ -229,12 +229,118 @@ export async function readCompressedImageDataUrl(
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, targetW, targetH);
         ctx.drawImage(img, 0, 0, targetW, targetH);
-        resolve(canvas.toDataURL("image/jpeg", 0.88));
+        resolve(canvas.toDataURL("image/jpeg", 0.92));
       } catch {
         resolve(dataUrl);
       }
     };
     img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
+export async function splitTwoColumnChatImageIfDetected(
+  dataUrl: string
+): Promise<string[]> {
+  if (typeof document === "undefined") return [dataUrl];
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || 1;
+        const h = img.naturalHeight || 1;
+        // Single vertical mobile chat screenshots are tall (ratio < 0.85)
+        if (w / h < 0.85 || w < 200 || h < 200) {
+          resolve([dataUrl]);
+          return;
+        }
+
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve([dataUrl]);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+
+        const yStart = Math.floor(h * 0.14);
+        const yEnd = Math.floor(h * 0.86);
+        const yStep = Math.max(2, Math.floor((yEnd - yStart) / 80));
+        const xMin = Math.floor(w * 0.43);
+        const xMax = Math.ceil(w * 0.57);
+        const colData = ctx.getImageData(xMin, yStart, xMax - xMin + 1, yEnd - yStart);
+        const stripW = xMax - xMin + 1;
+
+        let bestX = -1;
+        let bestScore = 0;
+
+        for (let dx = 0; dx < stripW; dx++) {
+          const samples: Array<[number, number, number]> = [];
+          for (let dy = 0; dy < yEnd - yStart; dy += yStep) {
+            const idx = (dy * stripW + dx) * 4;
+            samples.push([
+              colData.data[idx],
+              colData.data[idx + 1],
+              colData.data[idx + 2],
+            ]);
+          }
+          if (samples.length < 10) continue;
+          const mid = samples[Math.floor(samples.length / 2)];
+          let uniformCount = 0;
+          for (const [r, g, b] of samples) {
+            if (
+              Math.abs(r - mid[0]) <= 20 &&
+              Math.abs(g - mid[1]) <= 20 &&
+              Math.abs(b - mid[2]) <= 20
+            ) {
+              uniformCount++;
+            }
+          }
+          const score = uniformCount / samples.length;
+          const distFromCenter = Math.abs(xMin + dx - w / 2);
+          if (
+            score > 0.88 &&
+            (score > bestScore + 0.02 ||
+              (Math.abs(score - bestScore) <= 0.02 &&
+                bestX !== -1 &&
+                distFromCenter < Math.abs(bestX - w / 2)))
+          ) {
+            bestScore = score;
+            bestX = xMin + dx;
+          }
+        }
+
+        if (bestX === -1) {
+          // If width >= height * 0.95 (square/landscape feedback export), fallback split at center
+          if (w >= h * 0.95) {
+            bestX = Math.floor(w / 2);
+          } else {
+            resolve([dataUrl]);
+            return;
+          }
+        }
+
+        const cropHalf = (sx: number, sw: number): string => {
+          const c = document.createElement("canvas");
+          c.width = sw;
+          c.height = h;
+          const cctx = c.getContext("2d");
+          if (!cctx) return dataUrl;
+          cctx.drawImage(canvas, sx, 0, sw, h, 0, 0, sw, h);
+          return c.toDataURL("image/jpeg", 0.92);
+        };
+
+        const leftSlice = cropHalf(0, bestX);
+        const rightSlice = cropHalf(bestX, w - bestX);
+        resolve([leftSlice, rightSlice]);
+      } catch {
+        resolve([dataUrl]);
+      }
+    };
+    img.onerror = () => resolve([dataUrl]);
     img.src = dataUrl;
   });
 }

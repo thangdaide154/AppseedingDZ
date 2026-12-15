@@ -10,21 +10,23 @@ import {
   SeedingIdeaInputSchema,
 } from "@/lib/openai-server";
 
+const ImageDataUrlSchema = z
+  .string()
+  .max(6_000_000, "Ảnh seeding mẫu quá lớn.")
+  .refine(
+    (val) =>
+      /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(
+        val
+      ),
+    "Ảnh seeding mẫu không đúng định dạng ảnh hợp lệ."
+  );
+
 const RequestSchema = z.object({
   product: ProductInfoSchema,
   seedingType: z.string().trim().min(1, "Vui lòng chọn dạng seeding."),
   desiredOutline: z.string().optional(),
-  referenceImageDataUrl: z
-    .string()
-    .max(6_000_000, "Ảnh seeding mẫu quá lớn.")
-    .refine(
-      (val) =>
-        /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(
-          val
-        ),
-      "Ảnh seeding mẫu không đúng định dạng ảnh hợp lệ."
-    )
-    .optional(),
+  referenceImageDataUrl: ImageDataUrlSchema.optional(),
+  referenceImageSlices: z.array(ImageDataUrlSchema).max(2).optional(),
   realismOptions: z.array(z.string()).default([]),
   customerName: z.string().optional(),
   customerGender: z.string().optional(),

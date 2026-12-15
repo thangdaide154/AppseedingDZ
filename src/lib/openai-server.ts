@@ -79,9 +79,12 @@ export function getOpenAiConfig(): { configured: boolean; model: string } {
   };
 }
 
-function getOpenAiClient(): { client: OpenAI; model: string } {
+function getOpenAiClient(preferVision = false): { client: OpenAI; model: string } {
   const apiKey = sanitizeOpenAiKey(process.env.OPENAI_API_KEY);
-  const model = process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
+  const defaultModel = process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini";
+  const model = preferVision
+    ? process.env.OPENAI_VISION_MODEL?.trim() || "gpt-4o"
+    : defaultModel;
 
   if (!apiKey) {
     throw new AiServiceError(
@@ -552,11 +555,273 @@ const GENDER_ADDRESSING_MAP: Record<string, string> = {
   bac: "Khách lớn tuổi gọi là 'bác' — Shop BẮT BUỘC gọi khách là 'bác' (hoặc 'bác + tên') lễ phép, Shop xưng 'cháu' hoặc 'em' phù hợp, khách tự xưng 'bác' hoặc 'tôi'. Tuyệt đối không gọi 'anh/chị'.",
 };
 
+const VisualOcrItemSchema = z.object({
+  alignmentInFrame: z.enum(["left", "right"]),
+  bubbleBackground: z.enum(["white", "blue_or_colored", "media"]),
+  kind: z.enum(["text", "image", "album"]),
+  text: z.string(),
+  timestampText: z.string(),
+  imageSlots: z.array(
+    z.object({
+      assetId: z.string().nullable(),
+      placeholderText: z.string(),
+      caption: z.string(),
+    })
+  ),
+  reactions: z
+    .array(
+      z.object({
+        emoji: z.string(),
+        count: z.number().transform((n) => Math.max(1, Math.round(n))),
+      })
+    )
+    .default([]),
+});
+
+const VisualOcrResponseSchema = z.object({
+  suggestedCustomerName: z.string().trim().default(""),
+  suggestedChatTitle: z.string().trim().default(""),
+  startTime: z.string().trim().default(""),
+  messages: z.array(VisualOcrItemSchema),
+});
+
+async function extractMessagesFromSingleFrameImage(
+  client: OpenAI,
+  model: string,
+  imageUrl: string
+): Promise<{
+  suggestedCustomerName: string;
+  suggestedChatTitle: string;
+  startTime: string;
+  messages: Array<z.infer<typeof RawDialogueItemSchema>>;
+}> {
+  const systemPrompt = [
+    "Bạn là công cụ OCR bóc tách TỪNG BONG BÓNG TIN NHẮN trong ĐÚNG 1 khung chat dọc (Zalo/Messenger).",
+    "QUY TẮC TUYỆT ĐỐI BẮT BUỘC:",
+    "1. Đọc ĐẦY ĐỦ từ trên cùng xuống dưới cùng, KHÔNG được bỏ sót bất kỳ bong bóng, ảnh sản phẩm hay sticker nào (kể cả ảnh ở đầu khung hoặc sticker ở cuối khung).",
+    "2. Mỗi bong bóng riêng biệt (kể cả các bong bóng gửi liên tiếp cùng một người, ảnh hoặc sticker) là 1 phần tử riêng trong mảng messages. KHÔNG gộp nhiều bong bóng khác nhau thành một.",
+    "3. Chép NGUYÊN VĂN 100% câu chữ, chính tả, dấu câu, viết tắt, teencode, emoji có trong bong bóng đó — TUYỆT ĐỐI KHÔNG tự ý viết lại, KHÔNG sửa từ, KHÔNG bịa thêm câu không có trong ảnh.",
+    "4. Quan sát HÌNH DÁNG TRỰC QUAN của từng bong bóng trước khi đọc chữ:",
+    '   - alignmentInFrame: nằm sát mép TRÁI của khung (thường có avatar tròn nhỏ ở bên trái) => "left"; nằm sát mép PHẢI của khung => "right".',
+    '   - bubbleBackground: nền TRẮNG / xám sáng => "white"; nền XANH NHẠT / XANH DƯƠNG / tím => "blue_or_colored"; nếu là ảnh hoặc sticker không nền chữ => "media".',
+    "5. Nếu là ảnh sản phẩm hoặc sticker (không phải văn bản), đặt kind='image', assetId=null, ghi mô tả ngắn vào placeholderText (ví dụ: 'Ảnh sản phẩm', 'Sticker mặt cười') và text=''.",
+    "6. timestampText ghi đúng giờ hiển thị ngay dưới bong bóng (ví dụ '14:24'); nếu bong bóng không có giờ riêng thì để ''.",
+    "7. suggestedChatTitle lấy đúng tiêu đề ở thanh trên cùng của khung (nếu có).",
+  ].join("\n");
+
+  const completion = await client.chat.completions.create({
+    model,
+    temperature: 0,
+    messages: [
+      { role: "system", content: systemPrompt },
+      {
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text: "Hãy trích xuất đầy đủ và nguyên văn tất cả bong bóng tin nhắn, ảnh và sticker từ trên xuống dưới trong khung chat này.",
+          },
+          {
+            type: "image_url",
+            image_url: { url: imageUrl, detail: "high" },
+          },
+        ],
+      },
+    ],
+    response_format: {
+      type: "json_schema",
+      json_schema: {
+        name: "visual_ocr_frame_response",
+        strict: true,
+        schema: {
+          type: "object",
+          additionalProperties: false,
+          required: [
+            "suggestedCustomerName",
+            "suggestedChatTitle",
+            "startTime",
+            "messages",
+          ],
+          properties: {
+            suggestedCustomerName: { type: "string" },
+            suggestedChatTitle: { type: "string" },
+            startTime: { type: "string" },
+            messages: {
+              type: "array",
+              items: {
+                type: "object",
+                additionalProperties: false,
+                required: [
+                  "alignmentInFrame",
+                  "bubbleBackground",
+                  "kind",
+                  "text",
+                  "timestampText",
+                  "imageSlots",
+                  "reactions",
+                ],
+                properties: {
+                  alignmentInFrame: { type: "string", enum: ["left", "right"] },
+                  bubbleBackground: {
+                    type: "string",
+                    enum: ["white", "blue_or_colored", "media"],
+                  },
+                  kind: { type: "string", enum: ["text", "image", "album"] },
+                  text: { type: "string" },
+                  timestampText: { type: "string" },
+                  imageSlots: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      additionalProperties: false,
+                      required: ["assetId", "placeholderText", "caption"],
+                      properties: {
+                        assetId: { type: ["string", "null"] },
+                        placeholderText: { type: "string" },
+                        caption: { type: "string" },
+                      },
+                    },
+                  },
+                  reactions: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      additionalProperties: false,
+                      required: ["emoji", "count"],
+                      properties: {
+                        emoji: { type: "string" },
+                        count: { type: "integer" },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  const raw = completion.choices[0]?.message?.content;
+  if (!raw) {
+    throw new AiServiceError(
+      "OpenAI không trả về dữ liệu đọc ảnh.",
+      "EMPTY_AI_RESPONSE",
+      502
+    );
+  }
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(raw);
+  } catch {
+    throw new AiServiceError(
+      "Dữ liệu đọc ảnh từ AI không đúng định dạng JSON.",
+      "INVALID_JSON",
+      502
+    );
+  }
+  const validated = VisualOcrResponseSchema.safeParse(parsedJson);
+  if (!validated.success) {
+    throw new AiServiceError(
+      "Dữ liệu đọc ảnh từ AI không hợp lệ.",
+      "INVALID_SCHEMA",
+      502
+    );
+  }
+
+  return {
+    suggestedCustomerName: validated.data.suggestedCustomerName,
+    suggestedChatTitle: validated.data.suggestedChatTitle,
+    startTime: validated.data.startTime,
+    messages: validated.data.messages.map((item) => {
+      const sender: "customer" | "shop" =
+        item.bubbleBackground === "white"
+          ? "customer"
+          : item.bubbleBackground === "blue_or_colored"
+            ? "shop"
+            : item.alignmentInFrame === "left"
+              ? "customer"
+              : "shop";
+      return {
+        sender,
+        kind: item.kind,
+        text: item.text,
+        timestampText: item.timestampText,
+        imageSlots: item.imageSlots,
+        reactions: item.reactions,
+      };
+    }),
+  };
+}
+
+function normalizeMessagesToChat(
+  rawMessages: Array<z.infer<typeof RawDialogueItemSchema>>,
+  availableIdSet: Set<string>,
+  defaultTime: string,
+  options?: {
+    hideMissingTimestamps?: boolean;
+    orderSample?: { address: string; phone: string } | null;
+  }
+): ChatMessage[] {
+  const orderSample = options?.orderSample ?? null;
+  const hideMissingTimestamps = options?.hideMissingTimestamps ?? false;
+  return rawMessages.map((item) => {
+    const cleanSlots =
+      item.kind === "text"
+        ? []
+        : (item.imageSlots.length > 0
+            ? item.imageSlots
+            : [
+                {
+                  assetId: null,
+                  placeholderText: "Chọn ảnh minh họa",
+                  caption: "",
+                },
+              ]
+          ).map((slot) => ({
+            id: createId("slot"),
+            assetId:
+              slot.assetId && availableIdSet.has(slot.assetId)
+                ? slot.assetId
+                : undefined,
+            placeholderText:
+              slot.placeholderText.trim() || "Chọn ảnh minh họa",
+            caption: slot.caption.trim(),
+          }));
+
+    const trimmedText = item.text.trim();
+    const text = orderSample
+      ? trimmedText
+          .replace(/\b0(?:987654321|123456789|912345678|900000000|999999999)\b/g, orderSample.phone)
+          .replace(/\b123\s+[Đđ]ường\s+ABC(?:,\s*Phường\s*1,\s*Quận\s*2(?:,\s*TP\.?\s*HCM)?)?/gi, orderSample.address)
+      : trimmedText;
+
+    return {
+      id: createId("msg"),
+      sender: item.sender,
+      kind: item.kind,
+      text,
+      images: cleanSlots,
+      timestampText: item.timestampText.trim() || defaultTime,
+      showTime: hideMissingTimestamps ? item.timestampText.trim().length > 0 : true,
+      reactions: (item.reactions ?? []).map((r) => ({
+        id: createId("react"),
+        emoji: r.emoji.trim() || "❤️",
+        count: Math.max(1, r.count),
+        visible: true,
+      })),
+      pageBreakAfter: false,
+    };
+  });
+}
+
 export async function generateDialogueFromOpenAI(params: {
   product: ProductInfo;
   seedingType: string;
   desiredOutline?: string;
   referenceImageDataUrl?: string;
+  referenceImageSlices?: string[];
   realismOptions: string[];
   customerName?: string;
   customerGender?: string;
@@ -570,15 +835,65 @@ export async function generateDialogueFromOpenAI(params: {
   conversationPatch: Partial<ConversationSettings>;
   messages: ChatMessage[];
 }> {
-  const { client, model } = getOpenAiClient();
-  const hasReferenceImage = Boolean(params.referenceImageDataUrl);
+  const imageSlices =
+    params.referenceImageSlices && params.referenceImageSlices.length > 0
+      ? params.referenceImageSlices
+      : params.referenceImageDataUrl
+        ? [params.referenceImageDataUrl]
+        : [];
+  const hasReferenceImage = imageSlices.length > 0;
   const hasProductInfo = hasProductRequirements(params.product);
   const extractOnlyFromImage =
     hasReferenceImage && !hasProductInfo && !params.desiredOutline?.trim();
-  const productText = extractOnlyFromImage
-    ? "Người dùng cung cấp ảnh seeding mẫu (không nhập sản phẩm mới) -> Hãy trích xuất và tái tạo đầy đủ toàn bộ bộ hội thoại từ ảnh mẫu vào bảng biên tập."
-    : await enrichProductContextWithPublicLinks(params.product);
+  const { client, model } = getOpenAiClient(hasReferenceImage);
   const availableIdSet = new Set(params.availableImages.map((img) => img.id));
+
+  if (extractOnlyFromImage) {
+    const sliceResults = await Promise.all(
+      imageSlices.map((sliceUrl) =>
+        extractMessagesFromSingleFrameImage(client, model, sliceUrl)
+      )
+    );
+    const combinedRaw = sliceResults.flatMap((r) => r.messages).slice(0, 60);
+    if (combinedRaw.length === 0) {
+      throw new AiServiceError(
+        "Không đọc được bong bóng hội thoại nào trong ảnh mẫu.",
+        "EMPTY_AI_RESPONSE",
+        502
+      );
+    }
+    const firstChatTitle =
+      sliceResults.map((r) => r.suggestedChatTitle.trim()).find(Boolean) || "";
+    const firstCustomerName =
+      sliceResults.map((r) => r.suggestedCustomerName.trim()).find(Boolean) ||
+      firstChatTitle ||
+      "Khách hàng";
+    const firstTime =
+      sliceResults.map((r) => r.startTime.trim()).find(Boolean) ||
+      combinedRaw.find((m) => m.timestampText.trim())?.timestampText.trim() ||
+      "16:10";
+
+    const normalizedMessages = normalizeMessagesToChat(
+      combinedRaw,
+      availableIdSet,
+      firstTime,
+      { hideMissingTimestamps: true }
+    );
+
+    const finalChatTitle = firstChatTitle || firstCustomerName;
+    return {
+      conversationPatch: {
+        customerName: firstCustomerName,
+        shopName: params.product.brandOrShop.trim() || "Shop",
+        chatTitle: finalChatTitle,
+        chatTitleOverridden: finalChatTitle !== firstCustomerName,
+        startTime: firstTime,
+      },
+      messages: normalizedMessages,
+    };
+  }
+
+  const productText = await enrichProductContextWithPublicLinks(params.product);
   const formattedShopCall = normalizeShopCallName(params.shopCallName);
   const hasOrderOption = params.realismOptions.includes(
     "Đặt hàng (khách để lại địa chỉ + SĐT)"
@@ -605,106 +920,86 @@ export async function generateDialogueFromOpenAI(params: {
 
   const hasEmojiReactionOption = params.realismOptions.includes("Thả cảm xúc");
 
-  const systemPrompt = extractOnlyFromImage
-    ? [
-        "Bạn là công cụ trích xuất (OCR) hội thoại từ ảnh chụp màn hình chat (Zalo/Messenger) sang dữ liệu JSON.",
-        "QUY TẮC TUYỆT ĐỐI BẮT BUỘC:",
-        "1. GIỮ NGUYÊN NGUYÊN VĂN 100% NỘI DUNG: Chép lại chính xác từng chữ, dấu câu, viết tắt, lỗi chính tả, teencode, emoji và con số có trong từng bong bóng chat của ảnh. TUYỆT ĐỐI KHÔNG sửa câu, KHÔNG viết lại, KHÔNG đổi cách xưng hô, KHÔNG dịch hay diễn giải lại, KHÔNG thêm bớt chữ.",
-        "2. PHÂN BIỆT VAI CHỈ DỰA VÀO VỊ TRÍ TRÁI / PHẢI TRONG ẢNH (TUYỆT ĐỐI KHÔNG ĐẢO NGƯỢC):",
-        '   - Bong bóng nằm BÊN TRÁI (sát lề trái, thường nền trắng/xám sáng hoặc có avatar tròn nhỏ ở mép trái) => BẮT BUỘC gán sender = "customer" (Khách).',
-        '   - Bong bóng nằm BÊN PHẢI (sát lề phải, thường nền xanh nhạt/xanh dương) => BẮT BUỘC gán sender = "shop" (Shop).',
-        '   KHÔNG được đoán vai dựa theo cách xưng hô bên trong tin nhắn — hễ ở BÊN TRÁI là "customer", hễ ở BÊN PHẢI là "shop".',
-        "3. Đọc đủ toàn bộ từng bong bóng từ trên xuống dưới (2 đến 30 tin). Nếu tin là ảnh/sticker minh họa thì kind='image' (hoặc 'album' nếu nhiều ảnh), assetId=null và ghi mô tả ngắn vào placeholderText; nếu là tin chữ thì kind='text' và imageSlots=[].",
-        "4. Ghi đúng giờ hiển thị dưới bong bóng vào timestampText (nếu bong bóng nằm cùng cụm và không hiện giờ riêng thì lấy giờ của cụm đó hoặc để chuỗi rỗng ''). Nếu có biểu tượng thả cảm xúc trên bong bóng thì ghi vào reactions, không có thì [].",
-        "5. suggestedChatTitle lấy đúng tên tiêu đề trên thanh header của ảnh (ví dụ 'Hà Hà'); nếu không rõ thì giữ ngắn gọn.",
-      ].join("\n")
-    : [
-        "Bạn là người viết kịch bản hội thoại chat bán hàng tiếng Việt tự nhiên (phong cách tin nhắn Zalo giữa Khách và Shop).",
-        "QUY TẮC BẮT BUỘC:",
-        `1. Trả về ĐÚNG ${params.messageCount} tin nhắn trong mảng messages (không nhiều hơn, không ít hơn).`,
-        hasReferenceImage
-          ? '1b. ẢNH MẪU THAM KHẢO: Có ảnh seeding mẫu đính kèm (bong bóng bên TRÁI = Khách, bên PHẢI = Shop). Hãy học theo văn phong, nhịp hỏi-đáp, độ dài câu và cấu trúc dẫn dắt của ảnh mẫu, nhưng viết cho đúng sản phẩm và thiết lập bên dưới.'
-          : "",
-        "2. Viết tiếng Việt tự nhiên theo vai (Khách / Shop) và đúng cách xưng hô được cung cấp. Mỗi tin tập trung vào một ý ngắn gọn, cho phép một người gửi vài tin liên tiếp. Khách có thể hỏi thêm hoặc còn phân vân. Kết thúc phù hợp với dạng seeding đã chọn.",
-        formattedShopCall
-          ? `2b. QUY TẮC XƯNG HÔ VỚI SHOP (BẮT BUỘC TUÂN THỦ): Khách gọi người bán là "${formattedShopCall}". Mọi câu Khách chào mở đầu hoặc gọi/hỏi Shop đều PHẢI dùng đúng "${formattedShopCall}" (ví dụ: "Chào ${formattedShopCall}...", "${formattedShopCall} ơi...", "...sao hả ${formattedShopCall}?"). TUYỆT ĐỐI KHÔNG tự đổi thành "Chào em", "em ơi" hay "shop ơi" thay cho "${formattedShopCall}".`
-          : "",
-        "3. TRUNG THỰC DỮ KIỆN: Dùng đúng tên mẫu mã, số liệu và chính sách có trong thông tin sản phẩm. Nếu thiếu giá, thời hạn bảo hành hoặc thông số chi tiết, cho Shop hỏi lại hoặc hẹn kiểm tra/báo lại — TUYỆT ĐỐI KHÔNG tự đặt con số, không bịa trải nghiệm đã mua hay lời chứng thực giả.",
-        "4. Với sản phẩm sức khỏe, chỉ bám vào tính năng đã nhập, tuyệt đối không hứa hẹn chữa khỏi hoặc dựng kết quả điều trị.",
-        "5. CHÈN ẢNH: Khi phù hợp ngữ cảnh (hoặc khi dạng seeding yêu cầu cho xem ảnh/video thật), có thể dùng kind='image' (1 slot) hoặc kind='album' (2-3 slots). CHỈ được dùng assetId nằm trong danh sách ảnh khả dụng; nếu không có ảnh phù hợp, đặt assetId=null và ghi gợi ý cụ thể vào placeholderText (ví dụ: 'Chọn ảnh bảng điều khiển'). Nếu kind='text', để imageSlots là mảng rỗng [].",
-        "6. Thời gian timestampText định dạng HH:MM (ví dụ '16:10', '16:12') tăng hợp lý theo thứ tự hội thoại.",
-        hasEmojiReactionOption
-          ? "7. Vì người dùng chọn 'Thả cảm xúc', hãy thêm reactions (ví dụ [{emoji: '❤️', count: 1}]) cho 1-2 tin phù hợp; các tin khác để reactions: []."
-          : "7. Để reactions là mảng rỗng [] trừ khi cần thiết.",
-      ]
-        .filter(Boolean)
-        .join("\n");
+  const systemPrompt = [
+    "Bạn là người viết kịch bản hội thoại chat bán hàng tiếng Việt tự nhiên (phong cách tin nhắn Zalo giữa Khách và Shop).",
+    "QUY TẮC BẮT BUỘC:",
+    `1. Trả về ĐÚNG ${params.messageCount} tin nhắn trong mảng messages (không nhiều hơn, không ít hơn).`,
+    hasReferenceImage
+      ? '1b. ẢNH MẪU THAM KHẢO: Có ảnh seeding mẫu đính kèm (bong bóng bên TRÁI = Khách, bên PHẢI = Shop). Hãy học theo văn phong, nhịp hỏi-đáp, độ dài câu và cấu trúc dẫn dắt của ảnh mẫu, nhưng viết cho đúng sản phẩm và thiết lập bên dưới.'
+      : "",
+    "2. Viết tiếng Việt tự nhiên theo vai (Khách / Shop) và đúng cách xưng hô được cung cấp. Mỗi tin tập trung vào một ý ngắn gọn, cho phép một người gửi vài tin liên tiếp. Khách có thể hỏi thêm hoặc còn phân vân. Kết thúc phù hợp với dạng seeding đã chọn.",
+    formattedShopCall
+      ? `2b. QUY TẮC XƯNG HÔ VỚI SHOP (BẮT BUỘC TUÂN THỦ): Khách gọi người bán là "${formattedShopCall}". Mọi câu Khách chào mở đầu hoặc gọi/hỏi Shop đều PHẢI dùng đúng "${formattedShopCall}" (ví dụ: "Chào ${formattedShopCall}...", "${formattedShopCall} ơi...", "...sao hả ${formattedShopCall}?"). TUYỆT ĐỐI KHÔNG tự đổi thành "Chào em", "em ơi" hay "shop ơi" thay cho "${formattedShopCall}".`
+      : "",
+    "3. TRUNG THỰC DỮ KIỆN: Dùng đúng tên mẫu mã, số liệu và chính sách có trong thông tin sản phẩm. Nếu thiếu giá, thời hạn bảo hành hoặc thông số chi tiết, cho Shop hỏi lại hoặc hẹn kiểm tra/báo lại — TUYỆT ĐỐI KHÔNG tự đặt con số, không bịa trải nghiệm đã mua hay lời chứng thực giả.",
+    "4. Với sản phẩm sức khỏe, chỉ bám vào tính năng đã nhập, tuyệt đối không hứa hẹn chữa khỏi hoặc dựng kết quả điều trị.",
+    "5. CHÈN ẢNH: Khi phù hợp ngữ cảnh (hoặc khi dạng seeding yêu cầu cho xem ảnh/video thật), có thể dùng kind='image' (1 slot) hoặc kind='album' (2-3 slots). CHỈ được dùng assetId nằm trong danh sách ảnh khả dụng; nếu không có ảnh phù hợp, đặt assetId=null và ghi gợi ý cụ thể vào placeholderText (ví dụ: 'Chọn ảnh bảng điều khiển'). Nếu kind='text', để imageSlots là mảng rỗng [].",
+    "6. Thời gian timestampText định dạng HH:MM (ví dụ '16:10', '16:12') tăng hợp lý theo thứ tự hội thoại.",
+    hasEmojiReactionOption
+      ? "7. Vì người dùng chọn 'Thả cảm xúc', hãy thêm reactions (ví dụ [{emoji: '❤️', count: 1}]) cho 1-2 tin phù hợp; các tin khác để reactions: []."
+      : "7. Để reactions là mảng rỗng [] trừ khi cần thiết.",
+  ]
+    .filter(Boolean)
+    .join("\n");
 
-  const userPrompt = extractOnlyFromImage
-    ? [
-        "Trích xuất NGUYÊN VĂN toàn bộ hội thoại từ ảnh chụp màn hình đính kèm từ trên xuống dưới:",
-        '- Bong bóng BÊN TRÁI = sender: "customer"',
-        '- Bong bóng BÊN PHẢI = sender: "shop"',
-        "- Chép đúng y nguyên câu chữ trong ảnh, không thay đổi hay diễn đạt lại bất kỳ chữ nào.",
-      ].join("\n")
-    : [
-        "=== THÔNG TIN SẢN PHẨM ===",
-        productText,
-        "",
-        "=== DẠNG SEEDING MONG MUỐN ===",
-        params.seedingType,
-        params.desiredOutline?.trim()
-          ? `\n=== DÀN Ý MONG MUỐN & DỮ LIỆU BỔ SUNG (BẮT BUỘC BÁM SÁT) ===\n${params.desiredOutline.trim()}`
-          : "",
-        params.idea?.context?.trim()
-          ? `Ghi chú bổ sung: ${params.idea.context.trim()}`
-          : "",
-        "",
-        realismGuidelines
-          ? `=== TÙY CHỌN TĂNG SỰ CHÂN THẬT (ÁP DỤNG NGHIÊM TÚC) ===\n${realismGuidelines}`
-          : "",
-        params.customerName && params.customerName !== "Khách hàng"
-          ? `Tên khách hàng cần xưng hô trong hội thoại: ${params.customerName}`
-          : "",
-        params.chatTitle?.trim()
-          ? `Tiêu đề / bối cảnh hội thoại (có thể chứa tên hoặc tỉnh/thành của khách): ${params.chatTitle.trim()}`
-          : "",
-        params.customerGender
-          ? `Giới tính / cách gọi khách hàng: ${GENDER_ADDRESSING_MAP[params.customerGender] ?? GENDER_ADDRESSING_MAP.auto}`
-          : "",
-        formattedShopCall
-          ? `Tên gọi Shop BẮT BUỘC Khách dùng khi gọi Shop/nhân viên: "${formattedShopCall}" (ngay câu chào đầu tiên phải chào "${formattedShopCall}", KHÔNG chào "em" trừ khi Tên gọi Shop là "em").`
-          : "",
-        orderSample
-          ? `Dữ liệu đặt hàng mẫu CHÂN THẬT để Khách dùng khi chốt đơn (dùng đúng số điện thoại và địa chỉ thật này hoặc địa chỉ thật cùng khu vực): Địa chỉ "${orderSample.address}", SĐT "${orderSample.phone}".`
-          : "",
-        params.startTime ? `Giờ bắt đầu hội thoại: ${params.startTime}` : "",
-        "",
-        `=== SỐ TIN NHẮN YÊU CẦU: ${params.messageCount} ===`,
-        "",
-        "=== DANH SÁCH ẢNH NGƯỜI DÙNG ĐÃ TẢI ===",
-        imagesSection,
-      ]
-        .filter(Boolean)
-        .join("\n");
+  const userPrompt = [
+    "=== THÔNG TIN SẢN PHẨM ===",
+    productText,
+    "",
+    "=== DẠNG SEEDING MONG MUỐN ===",
+    params.seedingType,
+    params.desiredOutline?.trim()
+      ? `\n=== DÀN Ý MONG MUỐN & DỮ LIỆU BỔ SUNG (BẮT BUỘC BÁM SÁT) ===\n${params.desiredOutline.trim()}`
+      : "",
+    params.idea?.context?.trim()
+      ? `Ghi chú bổ sung: ${params.idea.context.trim()}`
+      : "",
+    "",
+    realismGuidelines
+      ? `=== TÙY CHỌN TĂNG SỰ CHÂN THẬT (ÁP DỤNG NGHIÊM TÚC) ===\n${realismGuidelines}`
+      : "",
+    params.customerName && params.customerName !== "Khách hàng"
+      ? `Tên khách hàng cần xưng hô trong hội thoại: ${params.customerName}`
+      : "",
+    params.chatTitle?.trim()
+      ? `Tiêu đề / bối cảnh hội thoại (có thể chứa tên hoặc tỉnh/thành của khách): ${params.chatTitle.trim()}`
+      : "",
+    params.customerGender
+      ? `Giới tính / cách gọi khách hàng: ${GENDER_ADDRESSING_MAP[params.customerGender] ?? GENDER_ADDRESSING_MAP.auto}`
+      : "",
+    formattedShopCall
+      ? `Tên gọi Shop BẮT BUỘC Khách dùng khi gọi Shop/nhân viên: "${formattedShopCall}" (ngay câu chào đầu tiên phải chào "${formattedShopCall}", KHÔNG chào "em" trừ khi Tên gọi Shop là "em").`
+      : "",
+    orderSample
+      ? `Dữ liệu đặt hàng mẫu CHÂN THẬT để Khách dùng khi chốt đơn (dùng đúng số điện thoại và địa chỉ thật này hoặc địa chỉ thật cùng khu vực): Địa chỉ "${orderSample.address}", SĐT "${orderSample.phone}".`
+      : "",
+    params.startTime ? `Giờ bắt đầu hội thoại: ${params.startTime}` : "",
+    "",
+    `=== SỐ TIN NHẮN YÊU CẦU: ${params.messageCount} ===`,
+    "",
+    "=== DANH SÁCH ẢNH NGƯỜI DÙNG ĐÃ TẢI ===",
+    imagesSection,
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   const userMessageContent: OpenAI.Chat.Completions.ChatCompletionUserMessageParam["content"] =
-    params.referenceImageDataUrl
+    imageSlices.length > 0
       ? [
           { type: "text", text: userPrompt },
-          {
-            type: "image_url",
+          ...imageSlices.map((sliceUrl) => ({
+            type: "image_url" as const,
             image_url: {
-              url: params.referenceImageDataUrl,
-              detail: "high",
+              url: sliceUrl,
+              detail: "high" as const,
             },
-          },
+          })),
         ]
       : userPrompt;
 
   const completion = await client.chat.completions.create({
     model,
-    temperature: extractOnlyFromImage ? 0 : 0.75,
+    temperature: 0.75,
     messages: [
       { role: "system", content: systemPrompt },
       { role: "user", content: userMessageContent },
@@ -811,7 +1106,6 @@ export async function generateDialogueFromOpenAI(params: {
     );
   }
   if (
-    !extractOnlyFromImage &&
     data.messages.length < params.messageCount &&
     params.messageCount - data.messages.length > 4
   ) {
@@ -822,10 +1116,8 @@ export async function generateDialogueFromOpenAI(params: {
     );
   }
 
-  let rawMessages = extractOnlyFromImage
-    ? data.messages.slice(0, 30)
-    : data.messages.slice(0, params.messageCount);
-  while (!extractOnlyFromImage && rawMessages.length < params.messageCount) {
+  let rawMessages = data.messages.slice(0, params.messageCount);
+  while (rawMessages.length < params.messageCount) {
     const prev = rawMessages[rawMessages.length - 1];
     const nextSender: "customer" | "shop" =
       prev?.sender === "customer" ? "shop" : "customer";
@@ -850,55 +1142,12 @@ export async function generateDialogueFromOpenAI(params: {
     ];
   }
 
-  const normalizedMessages: ChatMessage[] = rawMessages.map((item) => {
-    const cleanSlots =
-      item.kind === "text"
-        ? []
-        : (item.imageSlots.length > 0
-            ? item.imageSlots
-            : [
-                {
-                  assetId: null,
-                  placeholderText: "Chọn ảnh minh họa sản phẩm",
-                  caption: "",
-                },
-              ]
-          ).map((slot) => {
-            const validAssetId =
-              slot.assetId && availableIdSet.has(slot.assetId)
-                ? slot.assetId
-                : undefined;
-            return {
-              id: createId("slot"),
-              assetId: validAssetId,
-              placeholderText:
-                slot.placeholderText.trim() || "Chọn ảnh minh họa",
-              caption: slot.caption.trim(),
-            };
-          });
-
-    return {
-      id: createId("msg"),
-      sender: item.sender,
-      kind: item.kind,
-      text: orderSample
-        ? item.text
-            .trim()
-            .replace(/\b0(?:987654321|123456789|912345678|900000000|999999999)\b/g, orderSample.phone)
-            .replace(/\b123\s+[Đđ]ường\s+ABC(?:,\s*Phường\s*1,\s*Quận\s*2(?:,\s*TP\.?\s*HCM)?)?/gi, orderSample.address)
-        : item.text.trim(),
-      images: cleanSlots,
-      timestampText: item.timestampText.trim() || data.startTime,
-      showTime: extractOnlyFromImage ? item.timestampText.trim().length > 0 : true,
-      reactions: (item.reactions ?? []).map((r) => ({
-        id: createId("react"),
-        emoji: r.emoji.trim() || "❤️",
-        count: Math.max(1, r.count),
-        visible: true,
-      })),
-      pageBreakAfter: false,
-    };
-  });
+  const normalizedMessages = normalizeMessagesToChat(
+    rawMessages,
+    availableIdSet,
+    data.startTime,
+    { orderSample }
+  );
 
   const suggestedCustomerName = data.suggestedCustomerName.trim() || "Khách hàng";
   const suggestedChatTitle = data.suggestedChatTitle.trim() || suggestedCustomerName;

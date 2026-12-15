@@ -72,7 +72,7 @@ export function ProductAndIdeasPanel({
   const handleReferenceFile = async (file: File) => {
     if (!file.type.startsWith("image/")) return;
     try {
-      const dataUrl = await readCompressedImageDataUrl(file, 1600);
+      const dataUrl = await readCompressedImageDataUrl(file, 2400);
       onUpdateReferenceImage(dataUrl);
     } catch {
       // Ignore corrupt image file
