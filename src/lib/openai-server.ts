@@ -708,7 +708,7 @@ async function extractMessagesFromSingleFrameImage(
     '   - TUYỆT ĐỐI chỉ nhìn vị trí căn lề TRÁI / PHẢI của bong bóng trong khung chat, KHÔNG đoán vai dựa vào câu chữ hay tên xưng hô bên trong.',
     '   - bubbleBackground: nền trắng/xám sáng => "white"; nền xanh/tím/màu => "blue_or_colored"; ảnh hoặc sticker => "media".',
     "5. Nếu là ảnh sản phẩm hoặc sticker (không phải văn bản), đặt kind='image', assetId=null, ghi mô tả ngắn vào placeholderText (ví dụ: 'Ảnh sản phẩm', 'Sticker mặt cười') và text=''.",
-    "6. timestampText CHỈ ghi giờ ngắn dạng HH:MM hiển thị ngay dưới bong bóng (ví dụ '08:24', '09:06'); nếu bong bóng không hiện giờ thì để '' (tuyệt đối không xuất định dạng ISO như 2023-...T00:00:00Z).",
+    "6. timestampText CHỈ ghi đúng giờ:phút dạng HH:MM hiển thị dưới bong bóng (ví dụ '08:24', '16:39'); TUYỆT ĐỐI KHÔNG kèm chữ 'Hôm nay', 'Hôm qua', ngày tháng hay định dạng ISO; nếu bong bóng không hiện giờ thì để ''.",
     "7. suggestedChatTitle lấy đúng tiêu đề ở thanh trên cùng của khung (nếu có).",
   ].join("\n");
 
@@ -835,13 +835,10 @@ async function extractMessagesFromSingleFrameImage(
     );
   }
 
-  const sanitizeExtractedTime = (rawTime: string): string =>
-    /^\d{4}-\d{2}-\d{2}T/i.test(rawTime.trim()) ? "" : rawTime.trim();
-
   return {
     suggestedCustomerName: validated.data.suggestedCustomerName,
     suggestedChatTitle: validated.data.suggestedChatTitle,
-    startTime: sanitizeExtractedTime(validated.data.startTime),
+    startTime: sanitizeShortTimestamp(validated.data.startTime),
     messages: mergeFrameMessagesChronologically(validated.data.messages).map(
       (item) => {
         // Auto rule: left side = customer, right side = shop
@@ -851,13 +848,21 @@ async function extractMessagesFromSingleFrameImage(
           sender,
           kind: item.kind,
           text: item.text,
-          timestampText: sanitizeExtractedTime(item.timestampText),
+          timestampText: sanitizeShortTimestamp(item.timestampText),
           imageSlots: item.imageSlots,
           reactions: item.reactions,
         };
       }
     ),
   };
+}
+
+function sanitizeShortTimestamp(rawTime: string): string {
+  const trimmed = rawTime.trim();
+  if (!trimmed || /^\d{4}-\d{2}-\d{2}T/i.test(trimmed)) return "";
+  const match = /\b(\d{1,2}):(\d{2})\b/.exec(trimmed);
+  if (!match) return "";
+  return `${match[1].padStart(2, "0")}:${match[2]}`;
 }
 
 function normalizeMessagesToChat(
@@ -902,14 +907,17 @@ function normalizeMessagesToChat(
           .replace(/\b123\s+[Đđ]ường\s+ABC(?:,\s*Phường\s*1,\s*Quận\s*2(?:,\s*TP\.?\s*HCM)?)?/gi, orderSample.address)
       : trimmedText;
 
+    const cleanTime = sanitizeShortTimestamp(item.timestampText);
+    const cleanDefaultTime = sanitizeShortTimestamp(defaultTime) || "16:10";
+
     return {
       id: createId("msg"),
       sender: item.sender,
       kind: item.kind,
       text,
       images: cleanSlots,
-      timestampText: item.timestampText.trim() || defaultTime,
-      showTime: hideMissingTimestamps ? item.timestampText.trim().length > 0 : true,
+      timestampText: cleanTime || cleanDefaultTime,
+      showTime: hideMissingTimestamps ? cleanTime.length > 0 : true,
       reactions: (item.reactions ?? []).map((r) => ({
         id: createId("react"),
         emoji: r.emoji.trim() || "❤️",

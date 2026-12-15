@@ -210,6 +210,14 @@ export function SeedingStudioApp() {
               customerGender: d.conversation?.customerGender || "auto",
               shopCallName: d.conversation?.shopCallName ?? "",
             },
+            messages: Array.isArray(d.messages)
+              ? d.messages.map((m) => ({
+                  ...m,
+                  timestampText: (m.timestampText || "")
+                    .replace(/\s*(hôm nay|hôm qua)\b/gi, "")
+                    .trim(),
+                }))
+              : [],
             presentation: {
               ...d.presentation,
               fontSize: d.presentation?.fontSize || DEFAULT_FONT_SIZE,
